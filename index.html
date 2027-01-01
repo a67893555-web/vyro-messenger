@@ -103,6 +103,8 @@
     const RefreshCw = createLucideIcon('RefreshCw');
     const Menu = createLucideIcon('Menu');
     const MoreVertical = createLucideIcon('MoreVertical');
+    const Megaphone = createLucideIcon('Megaphone');
+    const Pin = createLucideIcon('Pin');
 
     // ==========================================
     // ۱. پیکربندی و مقداردهی اولیه پایگاه داده Supabase
@@ -110,6 +112,31 @@
     const SUPABASE_URL = typeof __supabase_url !== 'undefined' ? __supabase_url : 'https://zywyutbdehcyiavjosqm.supabase.co';
     const SUPABASE_ANON_KEY = typeof __supabase_anon_key !== 'undefined' ? __supabase_anon_key : 'sb_publishable_Op6-I4VJ3DHGsieo4scXhQ_qijj-XyD';
     const AUTH_TOKEN_KEY = 'vyro_auth_token';
+
+    // ثابت‌های کانال رسمی VYRØ
+    const OFFICIAL_CHANNEL_HANDLE = 'vyro';
+    const OFFICIAL_CHANNEL_DEFAULT_NAME = 'VYRØ';
+    const OFFICIAL_CHANNEL_DEFAULT_BIO = 'کانال رسمی اخبار، به‌روزرسانی‌ها و اطلاعیه‌های پیام‌رسان VYRØ';
+
+    // توابع کمکی تشخیص و کنترل دسترسی کانال رسمی
+    function isOfficialChannel(chat) {
+      if (!chat) return false;
+      return (
+        chat.type === 'channel' &&
+        (chat.is_official === true || chat.channel_handle === OFFICIAL_CHANNEL_HANDLE)
+      );
+    }
+
+    function isChannelChat(chat) {
+      return chat?.type === 'channel';
+    }
+
+    function canManageChannel(chat, user) {
+      if (!chat || !user) return false;
+      if (user.role === 'admin') return true;
+      if (Array.isArray(chat.admins) && chat.admins.includes(user.id)) return true;
+      return false;
+    }
 
     // بررسی وضعیت واقعی آنلاین بودن کاربر بر اساس بازه زمانی last_seen
     const ONLINE_WINDOW_MS = 45000;
@@ -524,6 +551,40 @@
         <p className={`${compact ? 'truncate text-xs' : 'text-sm break-words'} ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
           {compact ? content : `«${content}»`}
         </p>
+      );
+    }
+
+    // ==========================================
+    // کامپوننت تیک رسمی (VerifiedBadge) برای کانال رسمی VYRØ
+    // ==========================================
+    function VerifiedBadge({ size = 'sm', isDark = true, className = '', title = 'کانال رسمی و تأییدشده VYRØ' }) {
+      const dim = size === 'lg' ? 'w-5 h-5' : size === 'md' ? 'w-4 h-4' : 'w-3.5 h-3.5';
+      return (
+        <span
+          className={`inline-flex items-center justify-center shrink-0 ${className}`}
+          title={title}
+          aria-label={title}
+          role="img"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            className={`${dim}`}
+            aria-hidden="true"
+          >
+            <path
+              d="M12 1.75l2.36 1.89 2.97-.49 1.38 2.68 2.68 1.38-.49 2.97L22.75 12l-1.85 2.36.49 2.97-2.68 1.38-1.38 2.68-2.97-.49L12 22.75l-2.36-1.85-2.97.49-1.38-2.68-2.68-1.38.49-2.97L1.25 12l1.85-2.36-.49-2.97 2.68-1.38 1.38-2.68 2.97.49L12 1.75z"
+              className={isDark ? 'fill-sky-400' : 'fill-sky-500'}
+            />
+            <path
+              d="M8.5 12.35l2.25 2.25 4.95-5.15"
+              stroke={isDark ? '#0f172a' : '#ffffff'}
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
       );
     }
 
@@ -983,9 +1044,10 @@
             setChatsList(nextChats);
           }
 
+          // کانال رسمی برای همه کاربران در allowedChatIds قرار می‌گیرد تا پیام‌های آن قابل مشاهده باشد
           const allowedChatIds = new Set(
             (nextChats || [])
-              .filter(c => activeUserId && c.participants?.includes(activeUserId))
+              .filter(c => (activeUserId && c.participants?.includes(activeUserId)) || isOfficialChannel(c))
               .map(c => c.id)
           );
 
@@ -1136,6 +1198,17 @@
           }
 
           const finalUser = data || { ...newUser, id: cleanPhone };
+
+          // افزودن خودکار کاربر جدید به اعضای کانال رسمی VYRØ (در صورت وجود کانال)
+          try {
+            const official = chatsList.find(isOfficialChannel);
+            if (official && !official.participants?.includes(finalUser.id)) {
+              const nextParticipants = [...(official.participants || []), finalUser.id];
+              await supabase.from('vyro_chats').update({ participants: nextParticipants }).eq('id', official.id);
+              setChatsList(prev => prev.map(c => c.id === official.id ? { ...c, participants: nextParticipants } : c));
+            }
+          } catch { /* عدم مسدودسازی ثبت‌نام در صورت محدودیت RLS */ }
+
           setCurrentUser(finalUser);
           currentUserRef.current = finalUser;
           localStorage.setItem(SESSION_KEY, finalUser.id);
@@ -1254,8 +1327,99 @@
       }, [currentUser]);
 
       // ==========================================
-      // ۶. مدیریت دوستان، گروه‌ها، پیام‌ها و گزارش‌ها
+      // ۶. مدیریت کانال رسمی، دوستان، گروه‌ها، پیام‌ها و گزارش‌ها
       // ==========================================
+      const handleCreateOfficialChannel = async () => {
+        if (!currentUser || currentUser.role !== 'admin') {
+          return showToast('فقط مدیر سیستم اجازه ایجاد کانال رسمی را دارد.', 'error');
+        }
+        const existing = chatsList.find(isOfficialChannel);
+        if (existing) {
+          setSelectedChatId(existing.id);
+          setActiveTab('chats');
+          return showToast('کانال رسمی VYRØ از قبل وجود دارد.');
+        }
+
+        const allUserIds = Array.from(new Set([
+          currentUser.id,
+          ...usersList.map(u => u.id)
+        ]));
+        const allAdminIds = Array.from(new Set([
+          currentUser.id,
+          ...usersList.filter(u => u.role === 'admin').map(u => u.id)
+        ]));
+
+        const payload = {
+          type: 'channel',
+          is_official: true,
+          channel_handle: OFFICIAL_CHANNEL_HANDLE,
+          name: OFFICIAL_CHANNEL_DEFAULT_NAME,
+          bio: OFFICIAL_CHANNEL_DEFAULT_BIO,
+          avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(OFFICIAL_CHANNEL_DEFAULT_NAME)}&backgroundColor=4f46e5`,
+          participants: allUserIds,
+          admins: allAdminIds,
+          creator_id: currentUser.id,
+          status: 'active',
+          last_message: 'کانال رسمی VYRØ ایجاد شد',
+          last_message_time: Date.now(),
+          created_at: Date.now()
+        };
+
+        const { data, error } = await supabase.from('vyro_chats').insert([payload]).select().single();
+        if (error) {
+          return showToast(`خطا در ایجاد کانال رسمی: ${error.message}`, 'error');
+        }
+        if (data) {
+          setChatsList(prev => [data, ...prev]);
+          setSelectedChatId(data.id);
+          setActiveTab('chats');
+          await logAudit('ایجاد کانال رسمی', 'channel', data.id, OFFICIAL_CHANNEL_DEFAULT_NAME);
+          showToast('کانال رسمی VYRØ با موفقیت ایجاد شد.');
+        }
+      };
+
+      const handleUpdateOfficialChannel = async (chat, updates) => {
+        if (!canManageChannel(chat, currentUser)) {
+          return showToast('فقط مدیر کانال اجازه ویرایش اطلاعات کانال رسمی را دارد.', 'error');
+        }
+        const safeName = updates.name !== undefined ? sanitizeText(updates.name) : chat.name;
+        const safeBio = updates.bio !== undefined ? sanitizeText(updates.bio) : (chat.bio || '');
+        const safeAvatar = updates.avatar !== undefined ? updates.avatar : chat.avatar;
+
+        if (!safeName) {
+          return showToast('نام کانال نمی‌تواند خالی باشد.', 'error');
+        }
+
+        const patch = {
+          name: safeName,
+          bio: safeBio,
+          avatar: safeAvatar
+        };
+
+        // به‌روزرسانی فوری در State کلاینت
+        setChatsList(prev => prev.map(c => c.id === chat.id ? { ...c, ...patch } : c));
+
+        const { error } = await supabase.from('vyro_chats').update(patch).eq('id', chat.id);
+        if (error) {
+          showToast(`خطا در بروزرسانی کانال: ${error.message}`, 'error');
+          fetchAllData(false);
+          return;
+        }
+
+        if (safeName !== chat.name) {
+          await logAudit(
+            'تغییر نام کانال رسمی',
+            'channel',
+            chat.id,
+            `از «${chat.name}» به «${safeName}»`,
+            { old_name: chat.name, new_name: safeName }
+          );
+        } else {
+          await logAudit('ویرایش اطلاعات کانال رسمی', 'channel', chat.id, safeName);
+        }
+        showToast('اطلاعات کانال رسمی با موفقیت ذخیره شد.');
+      };
+
       const handleAddFriend = async (phone) => {
         const target = usersList.find(u => u.phone === phone.trim());
         if (!target) return showToast('کاربری با این شماره یافت نشد.', 'error');
@@ -1329,11 +1493,21 @@
         if (isSendingRef.current) return;
 
         const active = chatsList.find(c => c.id === selectedChatId);
-        if (!active || !active.participants?.includes(currentUser.id)) {
+        if (!active) {
+          return showToast('گفتگوی مورد نظر یافت نشد.', 'error');
+        }
+
+        const isChannel = isChannelChat(active);
+        if (isChannel) {
+          if (!canManageChannel(active, currentUser)) {
+            return showToast('فقط مدیر کانال امکان ارسال پیام دارد.', 'error');
+          }
+        } else if (!active.participants?.includes(currentUser.id)) {
           return showToast('شما عضو این گفتگو نیستید.', 'error');
         }
+
         if (active?.status === 'restricted' || active?.status === 'banned') {
-          return showToast('این گروه توسط مدیر محدود شده است.', 'error');
+          return showToast('این گفتگو توسط مدیر محدود شده است.', 'error');
         }
         if (currentUser.is_banned || (currentUser.muted_until && Number(currentUser.muted_until) > Date.now())) {
           return showToast('حساب شما به دلیل محدودیت مدیریتی اجازه ارسال پیام ندارد.', 'error');
@@ -1345,6 +1519,9 @@
         }
 
         if (editingMsg) {
+          if (isChannel && !canManageChannel(active, currentUser)) {
+            return showToast('فقط مدیر کانال اجازه ویرایش پیام را دارد.', 'error');
+          }
           isSendingRef.current = true;
           setIsSending(true);
           try {
@@ -1453,6 +1630,10 @@
       };
 
       const toggleRecording = async () => {
+        const active = chatsList.find(c => c.id === selectedChatId);
+        if (isChannelChat(active) && !canManageChannel(active, currentUser)) {
+          return showToast('فقط مدیر کانال امکان ارسال پیام دارد.', 'error');
+        }
         if (isMuted) {
           return showToast('ارسال پیام صوتی برای شما موقتاً محدود شده است.', 'error');
         }
@@ -1492,6 +1673,12 @@
       };
 
       const deleteMessage = async (msgId) => {
+        const target = messagesList.find(m => m.id === msgId);
+        if (!target) return;
+        const targetChat = chatsList.find(c => c.id === target.chat_id);
+        if (isChannelChat(targetChat) && !canManageChannel(targetChat, currentUser)) {
+          return showToast('فقط مدیر کانال اجازه حذف پیام را دارد.', 'error');
+        }
         setActiveActionMsgId(null);
         setShowEmojiPicker(null);
         setDeletingMsgIds(prev => {
@@ -1500,8 +1687,7 @@
           return next;
         });
         await new Promise(resolve => setTimeout(resolve, 240));
-        const target = messagesList.find(m => m.id === msgId);
-        if (target && target._status !== 'pending' && target._status !== 'failed') {
+        if (target._status !== 'pending' && target._status !== 'failed') {
           await supabase.from('vyro_messages').delete().eq('id', msgId);
         }
         setMessagesList(prev => prev.filter(m => m.id !== msgId));
@@ -1555,14 +1741,27 @@
       };
 
       // ==========================================
-      // ۷. محاسبات نمایشی
+      // ۷. محاسبات نمایشی (پین خودکار کانال رسمی در بالای لیست گفتگوها برای همه کاربران)
       // ==========================================
+      const officialChannel = useMemo(() => chatsList.find(isOfficialChannel) || null, [chatsList]);
+
       const myChats = useMemo(() => {
         if (!currentUser) return [];
-        return chatsList.filter(c => c.participants?.includes(currentUser.id));
+        const visible = chatsList.filter(c =>
+          c.participants?.includes(currentUser.id) || isOfficialChannel(c)
+        );
+        return [...visible].sort((a, b) => {
+          const aOff = isOfficialChannel(a) ? 1 : 0;
+          const bOff = isOfficialChannel(b) ? 1 : 0;
+          if (aOff !== bOff) return bOff - aOff;
+          return Number(b.last_message_time || 0) - Number(a.last_message_time || 0);
+        });
       }, [chatsList, currentUser]);
 
       const activeChat = useMemo(() => chatsList.find(c => c.id === selectedChatId) || null, [chatsList, selectedChatId]);
+      const isActiveChannel = isChannelChat(activeChat);
+      const isActiveOfficial = isOfficialChannel(activeChat);
+      const canPostInActive = !isActiveChannel || canManageChannel(activeChat, currentUser);
 
       const activeChatMessages = useMemo(() => {
         if (!selectedChatId) return [];
@@ -1574,7 +1773,7 @@
       }, [messagesList, selectedChatId, chatSearchQuery]);
 
       const getChatPartner = useCallback((chat) => {
-        if (!chat || chat.type === 'group') return null;
+        if (!chat || chat.type === 'group' || chat.type === 'channel') return null;
         const otherId = chat.participants?.find(id => id !== currentUser?.id);
         return usersList.find(u => u.id === otherId) || null;
       }, [currentUser, usersList]);
@@ -1711,7 +1910,7 @@
             </header>
 
             {activeTab === 'chats' && (
-              <div className="p-3 shrink-0">
+              <div className="p-3 shrink-0 space-y-2">
                 <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-colors duration-200 focus-within:ring-2 focus-within:ring-indigo-500/40 ${isDark ? 'bg-slate-800/80 border-slate-700/60' : 'bg-slate-100 border-slate-200/80'}`}>
                   <Search className="w-4 h-4 opacity-50" />
                   <input
@@ -1722,6 +1921,15 @@
                     className="bg-transparent outline-none text-sm w-full"
                   />
                 </div>
+                {currentUser.role === 'admin' && !officialChannel && (
+                  <button
+                    onClick={handleCreateOfficialChannel}
+                    className="vyro-btn w-full py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <Megaphone className="w-3.5 h-3.5" />
+                    ایجاد کانال رسمی VYRØ
+                  </button>
+                )}
               </div>
             )}
 
@@ -1736,14 +1944,16 @@
                   myChats
                     .filter(c => {
                       const partner = getChatPartner(c);
-                      const title = c.type === 'group' ? c.name : (partner?.display_name || '');
+                      const title = (c.type === 'group' || c.type === 'channel') ? c.name : (partner?.display_name || '');
                       return title.toLowerCase().includes(searchQuery.toLowerCase());
                     })
                     .map(chat => {
                       const partner = getChatPartner(chat);
-                      const title = chat.type === 'group' ? chat.name : (partner?.display_name || 'کاربر حذف‌شده');
-                      const showAv = chat.type === 'group' || canViewField(partner, 'avatarVisibility');
-                      const avatar = chat.type === 'group' ? chat.avatar : (showAv ? partner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`);
+                      const isChannel = isChannelChat(chat);
+                      const isOfficial = isOfficialChannel(chat);
+                      const title = (chat.type === 'group' || isChannel) ? chat.name : (partner?.display_name || 'کاربر حذف‌شده');
+                      const showAv = chat.type === 'group' || isChannel || canViewField(partner, 'avatarVisibility');
+                      const avatar = (chat.type === 'group' || isChannel) ? chat.avatar : (showAv ? partner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`);
                       const unreadCount = messagesList.filter(m =>
                         m.chat_id === chat.id && m.sender_id !== currentUser.id && !m.read_by?.includes(currentUser.id)
                       ).length;
@@ -1763,7 +1973,11 @@
                             ? isDark
                               ? 'bg-indigo-600/25 text-white border border-indigo-500/45 shadow-sm'
                               : 'bg-indigo-50 text-indigo-950 border border-indigo-500/35 shadow-sm'
-                            : isDark ? 'border border-transparent hover:bg-slate-800/70' : 'border border-transparent hover:bg-slate-100'
+                            : isOfficial
+                              ? isDark
+                                ? 'bg-sky-500/10 border border-sky-500/25 hover:bg-sky-500/15'
+                                : 'bg-sky-50 border border-sky-200 hover:bg-sky-100/80'
+                              : isDark ? 'border border-transparent hover:bg-slate-800/70' : 'border border-transparent hover:bg-slate-100'
                           }`}
                         >
                           <div className="relative shrink-0">
@@ -1771,10 +1985,18 @@
                             {chat.type === 'private' && isUserActuallyOnline(partner) && canViewField(partner, 'onlineVisibility') && (
                               <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-slate-900 rounded-full" />
                             )}
+                            {isOfficial && (
+                              <span className={`absolute -bottom-1 -left-1 w-5 h-5 rounded-full flex items-center justify-center border-2 ${isDark ? 'bg-slate-900 border-slate-900 text-sky-400' : 'bg-white border-white text-sky-500'}`} title="سنجاق‌شده">
+                                <Pin className="w-3 h-3" />
+                              </span>
+                            )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between mb-1">
-                              <span className="font-semibold text-sm truncate">{title}</span>
+                              <span className="font-semibold text-sm truncate inline-flex items-center gap-1.5 min-w-0">
+                                <span className="truncate">{title}</span>
+                                {isOfficial && <VerifiedBadge size="sm" isDark={isDark} />}
+                              </span>
                               <span className="text-[11px] opacity-60 shrink-0 mr-1">{formatTime(chat.last_message_time)}</span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
@@ -1861,6 +2083,11 @@
                 logAudit={logAudit}
                 onUpdated={() => fetchAllData(false)}
                 onBack={() => setActiveTab('chats')}
+                onCreateOfficialChannel={handleCreateOfficialChannel}
+                onOpenChat={(chatId) => {
+                  setSelectedChatId(chatId);
+                  setActiveTab('chats');
+                }}
               />
             </main>
           ) : (
@@ -1904,20 +2131,25 @@
                         <Menu className="w-4 h-4" />
                       </button>
                       <img
-                        src={activeChat.type === 'group' ? activeChat.avatar : (canViewField(activePartner, 'avatarVisibility') ? activePartner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`)}
+                        src={(activeChat.type === 'group' || isActiveChannel) ? activeChat.avatar : (canViewField(activePartner, 'avatarVisibility') ? activePartner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`)}
                         alt=""
                         className="w-10 h-10 rounded-xl object-cover shrink-0"
                       />
                       <div className="min-w-0 flex-1">
-                        <h3 className="font-bold text-sm truncate">{activeChat.type === 'group' ? activeChat.name : activePartner?.display_name}</h3>
+                        <h3 className="font-bold text-sm truncate flex items-center gap-1.5">
+                          <span className="truncate">{(activeChat.type === 'group' || isActiveChannel) ? activeChat.name : activePartner?.display_name}</span>
+                          {isActiveOfficial && <VerifiedBadge size="md" isDark={isDark} />}
+                        </h3>
                         <p className="text-[11px] opacity-60 truncate">
-                          {activeChat.type === 'group'
-                            ? `${activeChat.participants?.length || 0} عضو`
-                            : (isUserActuallyOnline(activePartner) && canViewField(activePartner, 'onlineVisibility'))
-                              ? <span className="text-emerald-500 font-medium">آنلاین</span>
-                              : canViewField(activePartner, 'lastSeenVisibility')
-                                ? `آخرین بازدید: ${formatTime(activePartner?.last_seen)}`
-                                : 'آفلاین'}
+                          {isActiveOfficial
+                            ? `کانال رسمی • ${(activeChat.participants?.length || usersList.length)} عضو`
+                            : activeChat.type === 'group'
+                              ? `${activeChat.participants?.length || 0} عضو`
+                              : (isUserActuallyOnline(activePartner) && canViewField(activePartner, 'onlineVisibility'))
+                                ? <span className="text-emerald-500 font-medium">آنلاین</span>
+                                : canViewField(activePartner, 'lastSeenVisibility')
+                                  ? `آخرین بازدید: ${formatTime(activePartner?.last_seen)}`
+                                  : 'آفلاین'}
                         </p>
                       </div>
                     </div>
@@ -1930,18 +2162,20 @@
                       >
                         <Search className="w-4 h-4" />
                       </button>
-                      <button
-                        onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }}
-                        className={`vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
-                          isDark
-                            ? 'border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
-                            : 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                        }`}
-                        title="گزارش کاربر"
-                        aria-label="گزارش کاربر"
-                      >
-                        <Flag className="w-4 h-4" />
-                      </button>
+                      {!isActiveOfficial && (
+                        <button
+                          onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }}
+                          className={`vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
+                            isDark
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
+                              : 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                          }`}
+                          title="گزارش کاربر"
+                          aria-label="گزارش کاربر"
+                        >
+                          <Flag className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         onClick={() => setShowChatInfo(!showChatInfo)}
                         className={secondaryBtnCls}
@@ -1953,7 +2187,7 @@
                     </div>
                   </header>
 
-                  {isMuted && (
+                  {isMuted && !isActiveChannel && (
                     <div className="vyro-pop-in px-4 py-2 bg-rose-500/15 border-b border-rose-500/30 text-rose-400 text-xs flex items-center gap-2 shrink-0">
                       <Clock className="w-4 h-4 shrink-0" />
                       <span className="truncate">ارسال پیام برای شما تا <b>{formatDateTime(currentUser.muted_until)}</b> محدود شده است. دلیل: {currentUser.mute_reason || 'تخلف'}</span>
@@ -1986,6 +2220,9 @@
                     >
                       {activeChatMessages.map(msg => {
                         const isMine = msg.sender_id === currentUser.id;
+                        const canEditDelete = isActiveChannel
+                          ? canManageChannel(activeChat, currentUser)
+                          : isMine;
                         const sender = usersList.find(u => u.id === msg.sender_id);
                         const reactionsArray = Object.values(msg.reactions || {});
                         const isDeleting = deletingMsgIds.has(msg.id);
@@ -2010,7 +2247,12 @@
                                     : 'bg-white text-slate-900 rounded-2xl rounded-tl-md border border-slate-200/90'
                               } ${isPending ? 'opacity-80' : ''}`}
                             >
-                              {activeChat.type === 'group' && !isMine && <p className="text-[11px] font-bold text-violet-400 mb-1">{sender?.display_name}</p>}
+                              {(activeChat.type === 'group' || isActiveChannel) && !isMine && (
+                                <p className="text-[11px] font-bold text-violet-400 mb-1 flex items-center gap-1">
+                                  <span>{isActiveOfficial ? activeChat.name : sender?.display_name}</span>
+                                  {isActiveOfficial && <VerifiedBadge size="sm" isDark={isDark} />}
+                                </p>
+                              )}
                               {msg.reply_to && <div className="vyro-pop-in mb-2 p-2 rounded-xl text-xs bg-black/15 truncate border-r-2 border-white/40">{msg.reply_to.text}</div>}
                               {msg.type === 'text' && <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">{msg.text}</p>}
                               {msg.type === 'image' && <img src={msg.text} alt="img" className="rounded-xl max-h-64 object-cover transition-transform duration-200 hover:scale-[1.015]" />}
@@ -2066,12 +2308,14 @@
                                 onClick={(e) => e.stopPropagation()}
                                 className={`${isMenuOpen ? 'flex' : 'hidden'} sm:hidden sm:group-hover:flex vyro-pop-in items-center gap-1 absolute -top-10 ${isMine ? 'left-0' : 'right-0'} px-2 py-1 rounded-xl shadow-lg z-20 ${isDark ? 'bg-slate-800 border border-slate-700' : 'bg-white border border-slate-200'}`}
                               >
-                                <button onClick={() => { setReplyTo(msg); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-indigo-500" title="پاسخ"><Reply className="w-3.5 h-3.5" /></button>
+                                {canPostInActive && (
+                                  <button onClick={() => { setReplyTo(msg); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-indigo-500" title="پاسخ"><Reply className="w-3.5 h-3.5" /></button>
+                                )}
                                 <button onClick={() => setShowEmojiPicker(showEmojiPicker === msg.id ? null : msg.id)} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-violet-400" title="واکنش"><Smile className="w-3.5 h-3.5" /></button>
-                                {!isMine && (
+                                {!isMine && !isActiveOfficial && (
                                   <button onClick={() => { setEvidenceMessage(msg); setShowReportModal(true); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-rose-500" title="گزارش این پیام به عنوان مدرک"><Flag className="w-3.5 h-3.5" /></button>
                                 )}
-                                {isMine && (
+                                {canEditDelete && (
                                   <>
                                     {msg.type === 'text' && !isPending && <button onClick={() => { setEditingMsg(msg); setMessageText(msg.text); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-indigo-400" title="ویرایش"><Edit2 className="w-3.5 h-3.5" /></button>}
                                     <button onClick={() => deleteMessage(msg.id)} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-rose-500" title="حذف"><Trash2 className="w-3.5 h-3.5" /></button>
@@ -2102,72 +2346,104 @@
                           <button onClick={() => setShowChatInfo(false)} className={secondaryBtnCls}><X className="w-4 h-4" /></button>
                         </div>
                         <div className="flex flex-col items-center text-center mb-5">
-                          <img src={activeChat.type === 'group' ? activeChat.avatar : (canViewField(activePartner, 'avatarVisibility') ? activePartner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`)} alt="" className="w-16 h-16 rounded-2xl object-cover mb-2" />
-                          <p className="font-bold text-sm">{activeChat.type === 'group' ? activeChat.name : activePartner?.display_name}</p>
+                          <img src={(activeChat.type === 'group' || isActiveChannel) ? activeChat.avatar : (canViewField(activePartner, 'avatarVisibility') ? activePartner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`)} alt="" className="w-16 h-16 rounded-2xl object-cover mb-2" />
+                          <p className="font-bold text-sm inline-flex items-center justify-center gap-1.5">
+                            <span>{(activeChat.type === 'group' || isActiveChannel) ? activeChat.name : activePartner?.display_name}</span>
+                            {isActiveOfficial && <VerifiedBadge size="md" isDark={isDark} />}
+                          </p>
+                          {isActiveOfficial && (
+                            <p className="text-[11px] opacity-60 mt-0.5" dir="ltr">@{activeChat.channel_handle || OFFICIAL_CHANNEL_HANDLE}</p>
+                          )}
                           {activeChat.type === 'private' && activePartner?.username && <p className="text-[11px] opacity-60" dir="ltr">@{activePartner.username}</p>}
                           <p className="text-xs opacity-60 mt-1">
-                            {activeChat.type === 'group'
-                              ? `${activeChat.participants?.length || 0} عضو`
-                              : canViewField(activePartner, 'phoneVisibility') ? activePartner?.phone : 'شماره پنهان است'}
+                            {isActiveChannel
+                              ? `${activeChat.participants?.length || usersList.length} عضو`
+                              : activeChat.type === 'group'
+                                ? `${activeChat.participants?.length || 0} عضو`
+                                : canViewField(activePartner, 'phoneVisibility') ? activePartner?.phone : 'شماره پنهان است'}
                           </p>
+                          {isActiveChannel && activeChat.bio && (
+                            <p className="text-xs opacity-75 mt-2 p-2 rounded-xl bg-slate-500/10 w-full">{activeChat.bio}</p>
+                          )}
                           {activeChat.type === 'private' && activePartner?.bio && (
                             <p className="text-xs opacity-75 mt-2 p-2 rounded-xl bg-slate-500/10 w-full">{activePartner.bio}</p>
                           )}
                         </div>
-                        <button
-                          onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }}
-                          className="vyro-btn w-full py-2.5 px-3 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center justify-center gap-2 hover:bg-rose-500/20"
-                        >
-                          <Flag className="w-3.5 h-3.5" />
-                          گزارش کاربر
-                        </button>
+
+                        {isActiveOfficial && canManageChannel(activeChat, currentUser) && (
+                          <ChannelSettingsForm
+                            channel={activeChat}
+                            isDark={isDark}
+                            onSave={(updates) => handleUpdateOfficialChannel(activeChat, updates)}
+                            showToast={showToast}
+                          />
+                        )}
+
+                        {!isActiveOfficial && (
+                          <button
+                            onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }}
+                            className="vyro-btn w-full py-2.5 px-3 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center justify-center gap-2 hover:bg-rose-500/20"
+                          >
+                            <Flag className="w-3.5 h-3.5" />
+                            گزارش کاربر
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  {(replyTo || editingMsg) && (
+                  {canPostInActive && (replyTo || editingMsg) && (
                     <div className={`vyro-pop-in px-4 py-2 flex items-center justify-between border-t text-xs shrink-0 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                       <span className="truncate font-medium text-indigo-400">{editingMsg ? 'در حال ویرایش: ' : 'پاسخ به: '}{editingMsg?.text || replyTo?.text}</span>
                       <button onClick={() => { setReplyTo(null); setEditingMsg(null); setMessageText(''); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center"><X className="w-4 h-4" /></button>
                     </div>
                   )}
 
-                  <footer className={`p-2.5 sm:p-3 pb-[calc(0.625rem+env(safe-area-inset-bottom))] border-t shrink-0 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                    <div className="flex items-center gap-1.5 sm:gap-2">
-                      <input type="file" ref={imageInputRef} accept="image/*" className="hidden" onChange={(e) => handleFileUpload(e, 'image')} />
-                      <input type="file" ref={fileInputRef} className="hidden" onChange={(e) => handleFileUpload(e, 'file')} />
-                      <button onClick={() => fileInputRef.current?.click()} disabled={isMuted || isSending} className="vyro-btn min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-500/10 disabled:opacity-35" title="ارسال فایل"><Paperclip className="w-4 h-4 opacity-80" /></button>
-                      <button onClick={() => imageInputRef.current?.click()} disabled={isMuted || isSending} className="vyro-btn min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-500/10 disabled:opacity-35" title="ارسال تصویر"><ImageIcon className="w-4 h-4 opacity-80" /></button>
-                      <input
-                        type="text"
-                        disabled={isMuted}
-                        value={messageText}
-                        onChange={(e) => setMessageText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            if (!isSendingRef.current) sendMessage('text', messageText);
-                          }
-                        }}
-                        placeholder={isMuted ? 'ارسال پیام موقتاً محدود شده است...' : 'پیام خود را بنویسید...'}
-                        className={`flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl text-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/35 disabled:opacity-50 ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-900'}`}
-                      />
-                      {messageText.trim() ? (
-                        <button
-                          onClick={() => sendMessage('text', messageText)}
-                          disabled={isMuted || isSending}
-                          className="vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-violet-600 text-white shadow-md shadow-indigo-600/30 disabled:opacity-40 shrink-0"
-                          title="ارسال پیام"
-                        >
-                          {isSending ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5 -scale-x-100" />}
-                        </button>
-                      ) : (
-                        <button onClick={toggleRecording} disabled={isMuted || isSending} className={`vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-40 shrink-0 ${isRecording ? 'bg-rose-600 text-white animate-pulse shadow-md shadow-rose-600/30' : 'bg-indigo-600 hover:bg-violet-600 text-white shadow-md shadow-indigo-600/25'}`}>
-                          <Mic className="w-5 h-5" />
-                        </button>
-                      )}
-                    </div>
-                  </footer>
+                  {canPostInActive ? (
+                    <footer className={`p-2.5 sm:p-3 pb-[calc(0.625rem+env(safe-area-inset-bottom))] border-t shrink-0 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        <input type="file" ref={imageInputRef} accept="image/*" className="hidden" onChange={(e) => handleFileUpload(e, 'image')} />
+                        <input type="file" ref={fileInputRef} className="hidden" onChange={(e) => handleFileUpload(e, 'file')} />
+                        <button onClick={() => fileInputRef.current?.click()} disabled={isMuted || isSending} className="vyro-btn min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-500/10 disabled:opacity-35" title="ارسال فایل"><Paperclip className="w-4 h-4 opacity-80" /></button>
+                        <button onClick={() => imageInputRef.current?.click()} disabled={isMuted || isSending} className="vyro-btn min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-500/10 disabled:opacity-35" title="ارسال تصویر"><ImageIcon className="w-4 h-4 opacity-80" /></button>
+                        <input
+                          type="text"
+                          disabled={isMuted}
+                          value={messageText}
+                          onChange={(e) => setMessageText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              if (!isSendingRef.current) sendMessage('text', messageText);
+                            }
+                          }}
+                          placeholder={isMuted ? 'ارسال پیام موقتاً محدود شده است...' : isActiveOfficial ? 'ارسال اطلاعیه در کانال رسمی...' : 'پیام خود را بنویسید...'}
+                          className={`flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl text-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/35 disabled:opacity-50 ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-900'}`}
+                        />
+                        {messageText.trim() ? (
+                          <button
+                            onClick={() => sendMessage('text', messageText)}
+                            disabled={isMuted || isSending}
+                            className="vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-violet-600 text-white shadow-md shadow-indigo-600/30 disabled:opacity-40 shrink-0"
+                            title="ارسال پیام"
+                          >
+                            {isSending ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5 -scale-x-100" />}
+                          </button>
+                        ) : (
+                          <button onClick={toggleRecording} disabled={isMuted || isSending} className={`vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-40 shrink-0 ${isRecording ? 'bg-rose-600 text-white animate-pulse shadow-md shadow-rose-600/30' : 'bg-indigo-600 hover:bg-violet-600 text-white shadow-md shadow-indigo-600/25'}`}>
+                            <Mic className="w-5 h-5" />
+                          </button>
+                        )}
+                      </div>
+                    </footer>
+                  ) : (
+                    <footer className={`p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t shrink-0 text-center ${isDark ? 'bg-slate-900/95 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                      <div className="inline-flex items-center justify-center gap-2 text-xs font-bold">
+                        <Lock className="w-4 h-4 text-sky-400 shrink-0" />
+                        <span>فقط مدیر کانال امکان ارسال پیام دارد</span>
+                      </div>
+                    </footer>
+                  )}
                 </div>
               )}
             </main>
@@ -2210,12 +2486,64 @@
       );
     }
 
+    // فرم ویرایش نام، آواتار و بیوگرافی کانال رسمی در پنل اطلاعات گفتگو (فقط مدیر)
+    function ChannelSettingsForm({ channel, isDark, onSave, showToast }) {
+      const [name, setName] = useState(channel.name || OFFICIAL_CHANNEL_DEFAULT_NAME);
+      const [bio, setBio] = useState(channel.bio || '');
+      const [avatar, setAvatar] = useState(channel.avatar || '');
+      const avatarRef = useRef(null);
+
+      useEffect(() => {
+        setName(channel.name || OFFICIAL_CHANNEL_DEFAULT_NAME);
+        setBio(channel.bio || '');
+        setAvatar(channel.avatar || '');
+      }, [channel.id, channel.name, channel.bio, channel.avatar]);
+
+      const handleAvatarPick = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) return showToast('فقط فایل تصویری مجاز است.', 'error');
+        if (file.size > 2 * 1024 * 1024) return showToast('حداکثر حجم تصویر ۲ مگابایت است.', 'error');
+        const reader = new FileReader();
+        reader.onload = () => setAvatar(reader.result);
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      };
+
+      const inputCls = `w-full px-3 py-2 rounded-xl text-xs outline-none border transition-colors focus:ring-2 focus:ring-sky-500/40 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'}`;
+
+      return (
+        <div className={`p-3 rounded-2xl border space-y-2.5 text-xs ${isDark ? 'bg-slate-800/40 border-slate-700/70' : 'bg-slate-50 border-slate-200'}`}>
+          <p className="font-bold text-sky-400 flex items-center gap-1.5">
+            <Settings className="w-3.5 h-3.5" />
+            تنظیمات مدیر کانال
+          </p>
+          <input type="file" ref={avatarRef} accept="image/*" className="hidden" onChange={handleAvatarPick} />
+          <div className="flex items-center gap-2">
+            <img src={avatar} alt="" className="w-10 h-10 rounded-xl object-cover shrink-0" />
+            <button onClick={() => avatarRef.current?.click()} className="vyro-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 text-sky-400 font-bold flex items-center gap-1">
+              <Upload className="w-3 h-3" />تغییر آواتار
+            </button>
+          </div>
+          <input value={name} onChange={e => setName(e.target.value)} placeholder="نام کانال" className={inputCls} />
+          <textarea value={bio} onChange={e => setBio(e.target.value)} rows={2} placeholder="بیوگرافی کانال..." className={inputCls} />
+          <button
+            onClick={() => onSave({ name, bio, avatar })}
+            className="vyro-btn w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold"
+          >
+            ذخیره تغییرات کانال
+          </button>
+        </div>
+      );
+    }
+
     // ==========================================
     // ۴. پنل مدیریت پیشرفته (داشبورد کامل)
     // ==========================================
     function AdminDashboard({
       currentUser, usersList, chatsList, reportsList, recoveryList,
-      warningsList, myWarnings, myReports, onMarkWarningRead, auditLogs, isDark, showToast, askConfirm, logAudit, onUpdated, onBack
+      warningsList, myWarnings, myReports, onMarkWarningRead, auditLogs, isDark, showToast, askConfirm, logAudit, onUpdated, onBack,
+      onCreateOfficialChannel, onOpenChat
     }) {
       const [section, setSection] = useState('reports');
       const [selectedReport, setSelectedReport] = useState(null);
@@ -2232,6 +2560,7 @@
       const [warnBody, setWarnBody] = useState('');
 
       const groups = useMemo(() => chatsList.filter(c => c.type === 'group'), [chatsList]);
+      const officialChannel = useMemo(() => chatsList.find(isOfficialChannel) || null, [chatsList]);
 
       const filteredUsers = useMemo(() => {
         return usersList.filter(u => {
@@ -2357,6 +2686,43 @@
           </div>
 
           <div className="vyro-scroll-thin flex-1 overflow-y-auto p-4 space-y-4">
+            {section === 'groups' && (
+              <div className={`${cardCls} p-4 flex flex-wrap items-center justify-between gap-3`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+                    <Megaphone className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm flex items-center gap-1.5">
+                      <span>{officialChannel ? officialChannel.name : OFFICIAL_CHANNEL_DEFAULT_NAME}</span>
+                      <VerifiedBadge size="sm" isDark={isDark} />
+                    </p>
+                    <p className="text-xs opacity-60 truncate">
+                      {officialChannel
+                        ? `کانال رسمی فعال است • ${officialChannel.participants?.length || usersList.length} عضو`
+                        : 'کانال رسمی هنوز در دیتابیس ساخته نشده است.'}
+                    </p>
+                  </div>
+                </div>
+                {officialChannel ? (
+                  <button
+                    onClick={() => onOpenChat?.(officialChannel.id)}
+                    className="vyro-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                  >
+                    ورود به کانال رسمی
+                  </button>
+                ) : (
+                  <button
+                    onClick={onCreateOfficialChannel}
+                    className="vyro-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    ایجاد کانال رسمی
+                  </button>
+                )}
+              </div>
+            )}
+
             {section === 'reports' && !selectedReport && (
               <div key="reports-list" className="vyro-panel-in grid grid-cols-1 lg:grid-cols-2 gap-3">
                 {reportsList.length === 0 ? (
