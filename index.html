@@ -105,6 +105,8 @@
     const MoreVertical = createLucideIcon('MoreVertical');
     const Megaphone = createLucideIcon('Megaphone');
     const Pin = createLucideIcon('Pin');
+    const Gift = createLucideIcon('Gift');
+    const Sparkles = createLucideIcon('Sparkles');
 
     // ==========================================
     // ۱. پیکربندی و مقداردهی اولیه پایگاه داده Supabase
@@ -117,6 +119,77 @@
     const OFFICIAL_CHANNEL_HANDLE = 'vyro';
     const OFFICIAL_CHANNEL_DEFAULT_NAME = 'VYRØ';
     const OFFICIAL_CHANNEL_DEFAULT_BIO = 'کانال رسمی اخبار، به‌روزرسانی‌ها و اطلاعیه‌های پیام‌رسان VYRØ';
+
+    // ==========================================
+    // ۲. کاتالوگ گیفت‌های آماده و توابع کمکی واکنش‌های چندکاربره
+    // ==========================================
+    const REACTION_EMOJIS = ['👍', '❤️', '🔥', '😂', '😮', '😢', '👏', '🎉', '😑', '👎'];
+    const MAX_REACTIONS_PER_USER = 3;
+
+    const GIFT_CATALOG = [
+      { id: 'star_crown', title: 'تاج ستاره‌ای', emoji: '👑', desc: 'نشان افتخار و جایگاه ویژه در VYRØ', gradient: 'from-amber-400 via-yellow-500 to-orange-500', badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-500/35' },
+      { id: 'diamond_heart', title: 'قلب الماسی', emoji: '💎', desc: 'هدیه‌ای کمیاب و ارزشمند برای دوستان خاص', gradient: 'from-sky-400 via-cyan-500 to-indigo-500', badgeBg: 'bg-sky-500/20 text-sky-300 border-sky-500/35' },
+      { id: 'neon_rocket', title: 'موشک نئونی', emoji: '🚀', desc: 'پرواز به اوج گفتگوها با انرژی مثبت', gradient: 'from-violet-500 via-purple-500 to-fuchsia-500', badgeBg: 'bg-violet-500/20 text-violet-300 border-violet-500/35' },
+      { id: 'fire_rose', title: 'رز آتشین', emoji: '🌹', desc: 'نماد صمیمیت، احترام و انرژی گرم', gradient: 'from-rose-500 via-pink-500 to-red-500', badgeBg: 'bg-rose-500/20 text-rose-300 border-rose-500/35' },
+      { id: 'golden_trophy', title: 'جام طلایی', emoji: '🏆', desc: 'تقدیر از فعالیت درخشان و همراهی همیشگی', gradient: 'from-yellow-400 via-amber-500 to-orange-600', badgeBg: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/35' },
+      { id: 'party_cake', title: 'کیک جشن', emoji: '🎂', desc: 'تبریک و شادباش برای لحظه‌های به‌یادماندنی', gradient: 'from-pink-400 via-rose-400 to-purple-500', badgeBg: 'bg-pink-500/20 text-pink-300 border-pink-500/35' },
+      { id: 'magic_box', title: 'جعبه شگفت‌انگیز', emoji: '🎁', desc: 'یک سورپرایز جذاب با استایل اختصاصی', gradient: 'from-emerald-400 via-teal-500 to-cyan-500', badgeBg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35' },
+      { id: 'vyro_spark', title: 'جرقه VYRØ', emoji: '⚡', desc: 'نشان اختصاصی کاربران پرانرژی پیام‌رسان', gradient: 'from-indigo-400 via-blue-500 to-cyan-400', badgeBg: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/35' }
+    ];
+
+    function getGiftById(giftId) {
+      return GIFT_CATALOG.find(g => g.id === giftId) || GIFT_CATALOG[0];
+    }
+
+    function toPersianDigits(num) {
+      return String(num).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+    }
+
+    // مهاجرت نرم از فرمت قدیمی { [userId]: emoji } به فرمت جدید چندکاربره { [emoji]: [userId1, userId2, ...] }
+    function normalizeReactions(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      const entries = Object.entries(raw);
+      if (entries.length === 0) return {};
+
+      const isNewFormat = entries.some(([, val]) => Array.isArray(val));
+      const normalized = {};
+
+      if (isNewFormat) {
+        for (const [emoji, users] of entries) {
+          if (!Array.isArray(users)) continue;
+          const unique = Array.from(new Set(users.filter(Boolean).map(String)));
+          if (unique.length > 0) normalized[emoji] = unique;
+        }
+        return normalized;
+      }
+
+      // تبدیل فرمت قدیمی { [userId]: emoji }
+      for (const [userId, emoji] of entries) {
+        if (typeof emoji !== 'string' || !emoji.trim()) continue;
+        if (!normalized[emoji]) normalized[emoji] = [];
+        if (!normalized[emoji].includes(String(userId))) {
+          normalized[emoji].push(String(userId));
+        }
+      }
+      return normalized;
+    }
+
+    // توابع fallback محلی برای گیفت‌ها در صورت نبود جدول در Supabase
+    const GIFTS_FALLBACK_KEY = 'vyro_gifts_fallback_v1';
+    function readLocalGifts() {
+      try {
+        const raw = localStorage.getItem(GIFTS_FALLBACK_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    function writeLocalGifts(list) {
+      try {
+        localStorage.setItem(GIFTS_FALLBACK_KEY, JSON.stringify(list));
+      } catch { /* ignore */ }
+    }
 
     // توابع کمکی تشخیص و کنترل دسترسی کانال رسمی
     function isOfficialChannel(chat) {
@@ -138,14 +211,12 @@
       return false;
     }
 
-    // بررسی وضعیت واقعی آنلاین بودن کاربر بر اساس بازه زمانی last_seen
     const ONLINE_WINDOW_MS = 45000;
     function isUserActuallyOnline(user) {
       if (!user || !user.is_online) return false;
       return (Date.now() - Number(user.last_seen || 0)) <= ONLINE_WINDOW_MS;
     }
 
-    // بررسی اعتبار و انقضای JWT پیش از ارسال درخواست
     function isJwtExpired(token) {
       if (!token || typeof token !== 'string') return true;
       const parts = token.split('.');
@@ -164,9 +235,7 @@
     }
 
     function clearInvalidAuthToken() {
-      try {
-        localStorage.removeItem(AUTH_TOKEN_KEY);
-      } catch { /* ignore */ }
+      try { localStorage.removeItem(AUTH_TOKEN_KEY); } catch { /* ignore */ }
     }
 
     function getValidAuthToken() {
@@ -194,7 +263,6 @@
       );
     }
 
-    // ساخت شناسه یکتای کلاینت برای جلوگیری از ارسال تکراری و همگام‌سازی Optimistic UI
     function generateClientMsgId() {
       try {
         if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -218,21 +286,12 @@
         const parseResponse = async (res, retryFn = null) => {
           const text = await res.text();
           let data = null;
-          try {
-            data = text ? JSON.parse(text) : null;
-          } catch {
-            data = text;
-          }
+          try { data = text ? JSON.parse(text) : null; } catch { data = text; }
           if (!res.ok) {
-            const msg =
-              (data && (data.message || data.error || data.hint)) ||
-              res.statusText ||
-              `HTTP ${res.status}`;
+            const msg = (data && (data.message || data.error || data.hint)) || res.statusText || `HTTP ${res.status}`;
             if (isJwtError(res.status, msg)) {
               clearInvalidAuthToken();
-              if (typeof retryFn === 'function') {
-                return retryFn();
-              }
+              if (typeof retryFn === 'function') return retryFn();
             }
             return { data: null, error: { message: msg, status: res.status, details: data } };
           }
@@ -242,10 +301,7 @@
         const fetchWithRetry = async (url, optionsFactory, single = false) => {
           const run = async (forceAnon) => {
             const res = await fetch(url, optionsFactory(forceAnon));
-            const parsed = await parseResponse(
-              res,
-              !forceAnon ? () => run(true) : null
-            );
+            const parsed = await parseResponse(res, !forceAnon ? () => run(true) : null);
             if (parsed.error) return parsed;
             const out = single && Array.isArray(parsed.data) ? parsed.data[0] : parsed.data;
             return { data: out, error: null };
@@ -294,9 +350,7 @@
                 baseUrl,
                 (forceAnon) => ({
                   method: 'POST',
-                  headers: buildHeaders({
-                    'Prefer': single ? 'return=representation' : 'return=minimal'
-                  }, forceAnon),
+                  headers: buildHeaders({ 'Prefer': single ? 'return=representation' : 'return=minimal' }, forceAnon),
                   body: JSON.stringify(rows)
                 }),
                 single
@@ -305,17 +359,11 @@
             return {
               select() {
                 return {
-                  single() {
-                    return exec(true);
-                  },
-                  then(resolve, reject) {
-                    exec(false).then(resolve, reject);
-                  }
+                  single() { return exec(true); },
+                  then(resolve, reject) { exec(false).then(resolve, reject); }
                 };
               },
-              then(resolve, reject) {
-                exec(false).then(resolve, reject);
-              }
+              then(resolve, reject) { exec(false).then(resolve, reject); }
             };
           },
           update(values) {
@@ -325,9 +373,7 @@
                   `${baseUrl}?${encodeURIComponent(col)}=eq.${encodeURIComponent(val)}`,
                   (forceAnon) => ({
                     method: 'PATCH',
-                    headers: buildHeaders({
-                      'Prefer': 'return=representation'
-                    }, forceAnon),
+                    headers: buildHeaders({ 'Prefer': 'return=representation' }, forceAnon),
                     body: JSON.stringify(values)
                   })
                 );
@@ -409,7 +455,6 @@
       }
     };
 
-    // کلیدهای ذخیره‌سازی محلی و تنظیمات پیش‌فرض
     const SESSION_KEY = 'vyro_session_user_id';
     const THEME_KEY = 'vyro_theme_dark';
     const DEFAULT_PRIVACY = {
@@ -449,9 +494,7 @@
     }
 
     function sanitizeText(input = '') {
-      return String(input)
-        .replace(/[<>]/g, '')
-        .trim();
+      return String(input).replace(/[<>]/g, '').trim();
     }
 
     function phoneToAuthEmail(phone) {
@@ -505,7 +548,6 @@
     function EvidencePreview({ type, content, fileName, isDark, compact = false }) {
       const kind = resolveEvidenceKind(type, content);
       if (!content) return null;
-
       if (kind === 'image') {
         return (
           <div className="space-y-1.5">
@@ -513,17 +555,10 @@
               <ImageIcon className="w-3 h-3" />
               مدرک تصویری
             </span>
-            {!compact && (
-              <img
-                src={content}
-                alt={fileName || 'مدرک تصویری'}
-                className="max-h-56 rounded-xl object-cover border border-rose-500/20"
-              />
-            )}
+            {!compact && <img src={content} alt={fileName || 'مدرک تصویری'} className="max-h-56 rounded-xl object-cover border border-rose-500/20" />}
           </div>
         );
       }
-
       if (kind === 'audio') {
         return (
           <div className="space-y-1.5">
@@ -531,13 +566,10 @@
               <Mic className="w-3 h-3" />
               مدرک صوتی
             </span>
-            {!compact && (
-              <audio controls src={content} className="w-full max-w-md h-10" />
-            )}
+            {!compact && <audio controls src={content} className="w-full max-w-md h-10" />}
           </div>
         );
       }
-
       if (kind === 'file') {
         return (
           <div className="flex items-center gap-1.5 text-xs">
@@ -546,7 +578,6 @@
           </div>
         );
       }
-
       return (
         <p className={`${compact ? 'truncate text-xs' : 'text-sm break-words'} ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
           {compact ? content : `«${content}»`}
@@ -555,9 +586,9 @@
     }
 
     // ==========================================
-    // کامپوننت تیک رسمی (VerifiedBadge) برای کانال رسمی VYRØ
+    // کامپوننت تیک آبی رسمی (VerifiedBadge) برای کانال رسمی VYRØ و مدیران (role === 'admin')
     // ==========================================
-    function VerifiedBadge({ size = 'sm', isDark = true, className = '', title = 'کانال رسمی و تأییدشده VYRØ' }) {
+    function VerifiedBadge({ size = 'sm', isDark = true, className = '', title = 'حساب رسمی و تأییدشده VYRØ' }) {
       const dim = size === 'lg' ? 'w-5 h-5' : size === 'md' ? 'w-4 h-4' : 'w-3.5 h-3.5';
       return (
         <span
@@ -566,12 +597,7 @@
           aria-label={title}
           role="img"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            className={`${dim}`}
-            aria-hidden="true"
-          >
+          <svg viewBox="0 0 24 24" fill="none" className={`${dim}`} aria-hidden="true">
             <path
               d="M12 1.75l2.36 1.89 2.97-.49 1.38 2.68 2.68 1.38-.49 2.97L22.75 12l-1.85 2.36.49 2.97-2.68 1.38-1.38 2.68-2.97-.49L12 22.75l-2.36-1.85-2.97.49-1.38-2.68-2.68-1.38.49-2.97L1.25 12l1.85-2.36-.49-2.97 2.68-1.38 1.38-2.68 2.97.49L12 1.75z"
               className={isDark ? 'fill-sky-400' : 'fill-sky-500'}
@@ -585,6 +611,44 @@
             />
           </svg>
         </span>
+      );
+    }
+
+    // ==========================================
+    // کامپوننت نمایش کارت گیفت در گفتگو
+    // ==========================================
+    function GiftMessageCard({ msg, isDark, isMine }) {
+      let giftData = { giftId: 'magic_box', note: '' };
+      try {
+        giftData = JSON.parse(msg.text || '{}');
+      } catch {
+        giftData = { giftId: 'magic_box', note: msg.text || '' };
+      }
+      const gift = getGiftById(giftData.giftId);
+      return (
+        <div className={`min-w-[200px] sm:min-w-[230px] p-3.5 rounded-2xl text-center space-y-2 border ${
+          isMine
+            ? 'bg-black/20 border-white/20 text-white'
+            : isDark
+              ? 'bg-slate-900/70 border-slate-700/80 text-slate-100'
+              : 'bg-slate-50 border-slate-200 text-slate-900'
+        }`}>
+          <div className={`w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br ${gift.gradient} flex items-center justify-center text-3xl shadow-lg`}>
+            {gift.emoji}
+          </div>
+          <div>
+            <p className="font-black text-sm flex items-center justify-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>{gift.title}</span>
+            </p>
+            <p className="text-[11px] opacity-75 mt-0.5">{gift.desc}</p>
+          </div>
+          {giftData.note && (
+            <p className="text-xs px-2.5 py-1.5 rounded-xl bg-black/15 italic">
+              «{giftData.note}»
+            </p>
+          )}
+        </div>
       );
     }
 
@@ -621,9 +685,6 @@
       );
     }
 
-    // ==========================================
-    // سیستم مرکزی استایل‌دهی و انیمیشن‌های VYRØ
-    // ==========================================
     function VyroMotionStyles() {
       return (
         <style>{`
@@ -639,20 +700,10 @@
             scrollbar-width: thin;
             scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
           }
-          .vyro-scroll-thin::-webkit-scrollbar {
-            width: 5px;
-            height: 5px;
-          }
-          .vyro-scroll-thin::-webkit-scrollbar-track {
-            background: transparent;
-          }
-          .vyro-scroll-thin::-webkit-scrollbar-thumb {
-            background: rgba(100, 116, 139, 0.35);
-            border-radius: 9999px;
-          }
-          .vyro-scroll-thin::-webkit-scrollbar-thumb:hover {
-            background: rgba(99, 102, 241, 0.6);
-          }
+          .vyro-scroll-thin::-webkit-scrollbar { width: 5px; height: 5px; }
+          .vyro-scroll-thin::-webkit-scrollbar-track { background: transparent; }
+          .vyro-scroll-thin::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
+          .vyro-scroll-thin::-webkit-scrollbar-thumb:hover { background: rgba(99, 102, 241, 0.6); }
           .vyro-wordmark {
             font-family: 'Space Grotesk', 'Chakra Petch', 'Inter', system-ui, -apple-system, sans-serif;
             font-weight: 700;
@@ -668,19 +719,13 @@
             -webkit-text-fill-color: transparent;
             filter: drop-shadow(0 0 10px rgba(129, 140, 248, 0.28));
           }
-          @keyframes vyroCardIn {
-            from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
-            to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-          }
+          @keyframes vyroCardIn { from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
           .vyro-card {
             animation: vyroCardIn var(--vyro-t-med) var(--vyro-ease) both;
             transition: transform var(--vyro-t-med) var(--vyro-ease), box-shadow var(--vyro-t-med) var(--vyro-ease), border-color var(--vyro-t-fast) ease, background-color var(--vyro-t-fast) ease;
             will-change: transform, opacity;
           }
-          .vyro-card-hover:hover {
-            transform: translate3d(0, -2px, 0);
-            box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.38);
-          }
+          .vyro-card-hover:hover { transform: translate3d(0, -2px, 0); box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.38); }
           @keyframes vyroBackdropIn { from { opacity: 0; } to { opacity: 1; } }
           @keyframes vyroBackdropOut { from { opacity: 1; } to { opacity: 0; } }
           @keyframes vyroModalIn { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.95); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
@@ -747,15 +792,12 @@
       );
     }
 
-    // ==========================================
-    // تابع کمکی Merge امن پیام‌ها برای جلوگیری از Race Condition و حفظ پیام‌های pending
-    // ==========================================
     function mergeMessagesSafely(prevList, incomingList, options = {}) {
       const {
         allowedChatIds = null,
         isAdminSession = false,
         activeChatId = null,
-        replaceScope = 'none' // 'none' | 'active_chat' | 'all'
+        replaceScope = 'none'
       } = options;
 
       const byKey = new Map();
@@ -766,27 +808,21 @@
         const isActiveChat = activeChatId && msg.chat_id === activeChatId;
 
         if (isPending) {
-          const key = msg.client_msg_id || msg.id;
-          byKey.set(key, msg);
+          byKey.set(msg.client_msg_id || msg.id, msg);
           continue;
         }
-
         if (replaceScope === 'all') {
           if (!inAllowed && !isActiveChat) continue;
         } else if (replaceScope === 'active_chat') {
           if (isActiveChat) continue;
         }
-
-        const key = msg.client_msg_id || msg.id;
-        byKey.set(key, msg);
+        byKey.set(msg.client_msg_id || msg.id, msg);
       }
 
       for (const srvMsg of incomingList || []) {
         if (!srvMsg) continue;
         const clientKey = srvMsg.client_msg_id;
-        if (clientKey && byKey.has(clientKey)) {
-          byKey.delete(clientKey);
-        }
+        if (clientKey && byKey.has(clientKey)) byKey.delete(clientKey);
         const key = srvMsg.id || clientKey;
         if (!key) continue;
         byKey.set(key, { ...srvMsg, _status: 'sent' });
@@ -820,6 +856,7 @@
       const [recoveryList, setRecoveryList] = useState([]);
       const [warningsList, setWarningsList] = useState([]);
       const [auditLogs, setAuditLogs] = useState([]);
+      const [giftsList, setGiftsList] = useState(() => readLocalGifts());
 
       const [activeTab, setActiveTab] = useState('chats');
       const [selectedChatId, setSelectedChatId] = useState(null);
@@ -833,16 +870,17 @@
       const [showAddFriendModal, setShowAddFriendModal] = useState(false);
       const [showNewGroupModal, setShowNewGroupModal] = useState(false);
       const [showReportModal, setShowReportModal] = useState(false);
+      const [showGiftModal, setShowGiftModal] = useState(null); // { recipientUser, chatId? }
       const [evidenceMessage, setEvidenceMessage] = useState(null);
 
       const [messageText, setMessageText] = useState('');
       const [replyTo, setReplyTo] = useState(null);
       const [editingMsg, setEditingMsg] = useState(null);
       const [showEmojiPicker, setShowEmojiPicker] = useState(null);
+      const [customEmojiInput, setCustomEmojiInput] = useState('');
       const [activeActionMsgId, setActiveActionMsgId] = useState(null);
       const [isRecording, setIsRecording] = useState(false);
 
-      // قفل ارسال پیام (state + ref) برای جلوگیری از Double-submit
       const [isSending, setIsSending] = useState(false);
       const isSendingRef = useRef(false);
 
@@ -852,6 +890,7 @@
       const mediaRecorderRef = useRef(null);
       const audioChunksRef = useRef([]);
       const toastTimerRef = useRef(null);
+      const textareaRef = useRef(null);
 
       const currentUserRef = useRef(null);
       const selectedChatIdRef = useRef(null);
@@ -862,31 +901,33 @@
       useEffect(() => { selectedChatIdRef.current = selectedChatId; }, [selectedChatId]);
 
       useEffect(() => {
-        try {
-          localStorage.setItem(THEME_KEY, String(isDark));
-        } catch { /* ignore */ }
+        try { localStorage.setItem(THEME_KEY, String(isDark)); } catch { /* ignore */ }
       }, [isDark]);
 
-      // Heartbeat و مدیریت وضعیت آنلاین با visibilitychange و pagehide
+      // تنظیم ارتفاع خودکار textarea تا سقف 128px
+      useEffect(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        const nextHeight = Math.min(el.scrollHeight, 128);
+        el.style.height = `${nextHeight}px`;
+      }, [messageText, selectedChatId]);
+
+      // Heartbeat آنلاین بودن
       useEffect(() => {
         const userId = currentUser?.id;
         if (!userId) return;
 
         const sendHeartbeat = () => {
           if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-          supabase.from('vyro_users').update({
-            is_online: true,
-            last_seen: Date.now()
-          }).eq('id', userId).catch?.(() => {});
+          supabase.from('vyro_users').update({ is_online: true, last_seen: Date.now() }).eq('id', userId).catch?.(() => {});
         };
 
         sendHeartbeat();
         const heartbeatInterval = setInterval(sendHeartbeat, 20000);
 
         const handleVisibilityChange = () => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-            sendHeartbeat();
-          }
+          if (typeof document !== 'undefined' && document.visibilityState === 'visible') sendHeartbeat();
         };
 
         const handlePageHide = () => {
@@ -952,14 +993,10 @@
         const now = Date.now();
         for (const u of users) {
           if (u.is_banned && u.ban_until && Number(u.ban_until) <= now) {
-            supabase.from('vyro_users').update({
-              is_banned: false, ban_until: null, ban_reason: null
-            }).eq('id', u.id).catch?.(() => {});
+            supabase.from('vyro_users').update({ is_banned: false, ban_until: null, ban_reason: null }).eq('id', u.id).catch?.(() => {});
           }
           if (u.muted_until && Number(u.muted_until) <= now) {
-            supabase.from('vyro_users').update({
-              muted_until: null, mute_reason: null
-            }).eq('id', u.id).catch?.(() => {});
+            supabase.from('vyro_users').update({ muted_until: null, mute_reason: null }).eq('id', u.id).catch?.(() => {});
           }
         }
       }, []);
@@ -973,6 +1010,17 @@
           uRes = await supabase.from('vyro_users').select(USER_PUBLIC_COLUMNS);
         }
         return uRes;
+      }, []);
+
+      const fetchGiftsSafe = useCallback(async () => {
+        const res = await supabase.from('vyro_gifts').select('*').order('created_at', { ascending: false }).limit(200);
+        if (!res.error && Array.isArray(res.data)) {
+          setGiftsList(res.data);
+          writeLocalGifts(res.data);
+        } else {
+          // اگر جدول وجود نداشت یا خطا داد، از حافظه محلی fallback استفاده می‌شود
+          setGiftsList(readLocalGifts());
+        }
       }, []);
 
       const fetchActiveChatMessages = useCallback(async (chatId) => {
@@ -991,9 +1039,7 @@
             activeChatId: chatId,
             replaceScope: 'active_chat'
           }));
-        } catch {
-          // خطای موقت شبکه: پیام‌های موجود دست‌نخورده می‌مانند
-        }
+        } catch { /* ignore */ }
       }, []);
 
       const fetchAllDataRef = useRef(null);
@@ -1003,9 +1049,7 @@
 
         try {
           getValidAuthToken();
-          const savedUserId = (() => {
-            try { return localStorage.getItem(SESSION_KEY); } catch { return null; }
-          })();
+          const savedUserId = (() => { try { return localStorage.getItem(SESSION_KEY); } catch { return null; } })();
           const activeUser = currentUserRef.current;
           const activeUserId = activeUser?.id || savedUserId;
           const isAdminSession = activeUser?.role === 'admin';
@@ -1034,17 +1078,13 @@
             } else if (activeUserId) {
               setCurrentUser(prev => {
                 if (!prev) return null;
-                const matched = nextUsers.find(u => u.id === prev.id);
-                return matched || prev;
+                return nextUsers.find(u => u.id === prev.id) || prev;
               });
             }
           }
 
-          if (nextChats) {
-            setChatsList(nextChats);
-          }
+          if (nextChats) setChatsList(nextChats);
 
-          // کانال رسمی برای همه کاربران در allowedChatIds قرار می‌گیرد تا پیام‌های آن قابل مشاهده باشد
           const allowedChatIds = new Set(
             (nextChats || [])
               .filter(c => (activeUserId && c.participants?.includes(activeUserId)) || isOfficialChannel(c))
@@ -1055,9 +1095,7 @@
             if (isInitial || isAdminSession) {
               const mRes = await supabase.from('vyro_messages').select('*').order('created_at', { ascending: true }).limit(400);
               if (Array.isArray(mRes.data)) {
-                const filtered = isAdminSession
-                  ? mRes.data
-                  : mRes.data.filter(m => allowedChatIds.has(m.chat_id));
+                const filtered = isAdminSession ? mRes.data : mRes.data.filter(m => allowedChatIds.has(m.chat_id));
                 setMessagesList(prev => mergeMessagesSafely(prev, filtered, {
                   allowedChatIds,
                   isAdminSession,
@@ -1072,6 +1110,7 @@
 
           if (shouldFetchSecondary && (activeUserId || isAdminSession)) {
             lastSecondaryFetchRef.current = now;
+            fetchGiftsSafe();
             const [wRes, rRes, recRes, aRes] = await Promise.all([
               supabase.from('vyro_warnings').select('*').order('created_at', { ascending: false }).limit(100),
               isAdminSession
@@ -1093,9 +1132,7 @@
             if (Array.isArray(aRes.data)) setAuditLogs(aRes.data);
           }
 
-          if (nextUsers) {
-            checkAutoUnban(nextUsers);
-          }
+          if (nextUsers) checkAutoUnban(nextUsers);
         } catch (err) {
           console.error('Supabase fetch error:', err);
         } finally {
@@ -1104,53 +1141,39 @@
         }
       };
 
-      const fetchAllData = useCallback((isInitial = false) => {
-        return fetchAllDataRef.current?.(isInitial);
-      }, []);
+      const fetchAllData = useCallback((isInitial = false) => fetchAllDataRef.current?.(isInitial), []);
 
       useEffect(() => {
         fetchAllDataRef.current?.(true);
-        const fullInterval = setInterval(() => {
-          fetchAllDataRef.current?.(false);
-        }, 12000);
+        const fullInterval = setInterval(() => fetchAllDataRef.current?.(false), 12000);
         return () => clearInterval(fullInterval);
       }, []);
 
       useEffect(() => {
         if (!currentUser || !selectedChatId) return;
         fetchActiveChatMessages(selectedChatId);
-        const chatInterval = setInterval(() => {
-          fetchActiveChatMessages(selectedChatId);
-        }, 3500);
+        const chatInterval = setInterval(() => fetchActiveChatMessages(selectedChatId), 3500);
         return () => clearInterval(chatInterval);
       }, [currentUser?.id, selectedChatId, fetchActiveChatMessages]);
 
       useEffect(() => {
-        if (!showChatSearch) {
-          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-        }
+        if (!showChatSearch) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, [messagesList.length, selectedChatId, showChatSearch]);
 
-      // بستن منوی عملیات/ایموجی پیام هنگام تغییر چت
       useEffect(() => {
         setActiveActionMsgId(null);
         setShowEmojiPicker(null);
+        setCustomEmojiInput('');
       }, [selectedChatId]);
 
       // ==========================================
-      // ۴. احراز هویت (سبک و غیرمسدودکننده)
+      // ۴. احراز هویت
       // ==========================================
       const handleRegister = async (phone, password, displayName) => {
-        if (!checkRateLimit('register', 5, 60000)) {
-          return showToast('تعداد تلاش‌های ثبت‌نام زیاد است. کمی صبر کنید.', 'error');
-        }
+        if (!checkRateLimit('register', 5, 60000)) return showToast('تعداد تلاش‌های ثبت‌نام زیاد است. کمی صبر کنید.', 'error');
         const cleanPhone = phone.trim();
-        if (!/^09\d{9}$/.test(cleanPhone)) {
-          return showToast('شماره تلفن باید ۱۱ رقم و با ۰۹ شروع شود.', 'error');
-        }
-        if (password.length < 6) {
-          return showToast('رمز عبور باید حداقل ۶ کاراکتر باشد.', 'error');
-        }
+        if (!/^09\d{9}$/.test(cleanPhone)) return showToast('شماره تلفن باید ۱۱ رقم و با ۰۹ شروع شود.', 'error');
+        if (password.length < 6) return showToast('رمز عبور باید حداقل ۶ کاراکتر باشد.', 'error');
 
         let activeUsers = usersList;
         if (!activeUsers.length) {
@@ -1160,10 +1183,7 @@
             setUsersList(freshRes.data);
           }
         }
-
-        if (activeUsers.some(u => u.phone === cleanPhone)) {
-          return showToast('این شماره تلفن قبلاً ثبت شده است.', 'error');
-        }
+        if (activeUsers.some(u => u.phone === cleanPhone)) return showToast('این شماره تلفن قبلاً ثبت شده است.', 'error');
 
         try {
           const authRes = await supabase.auth.signUp({ email: phoneToAuthEmail(cleanPhone), password });
@@ -1193,13 +1213,10 @@
           };
 
           const { data, error } = await supabase.from('vyro_users').insert([newUser]).select().single();
-          if (error) {
-            return showToast(`خطا در ثبت‌نام: ${error.message || 'بررسی ساختار جدول یا RLS'}`, 'error');
-          }
+          if (error) return showToast(`خطا در ثبت‌نام: ${error.message || 'بررسی ساختار جدول یا RLS'}`, 'error');
 
           const finalUser = data || { ...newUser, id: cleanPhone };
 
-          // افزودن خودکار کاربر جدید به اعضای کانال رسمی VYRØ (در صورت وجود کانال)
           try {
             const official = chatsList.find(isOfficialChannel);
             if (official && !official.participants?.includes(finalUser.id)) {
@@ -1207,7 +1224,7 @@
               await supabase.from('vyro_chats').update({ participants: nextParticipants }).eq('id', official.id);
               setChatsList(prev => prev.map(c => c.id === official.id ? { ...c, participants: nextParticipants } : c));
             }
-          } catch { /* عدم مسدودسازی ثبت‌نام در صورت محدودیت RLS */ }
+          } catch { /* ignore */ }
 
           setCurrentUser(finalUser);
           currentUserRef.current = finalUser;
@@ -1220,9 +1237,7 @@
       };
 
       const handleLogin = async (phone, password) => {
-        if (!checkRateLimit('login', 20, 60000)) {
-          return showToast('تلاش‌های ورود بیش از حد مجاز است. لطفاً یک دقیقه صبر کنید.', 'error');
-        }
+        if (!checkRateLimit('login', 20, 60000)) return showToast('تلاش‌های ورود بیش از حد مجاز است. لطفاً یک دقیقه صبر کنید.', 'error');
         const cleanPhone = phone.trim();
 
         let user = usersList.find(u => u.phone === cleanPhone);
@@ -1241,32 +1256,17 @@
           const passHash = await hashPassword(password);
           const res = await fetch(
             `${SUPABASE_URL}/rest/v1/vyro_users?phone=eq.${encodeURIComponent(cleanPhone)}&select=password_hash`,
-            {
-              headers: {
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-              }
-            }
+            { headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` } }
           );
-          if (!res.ok) {
-            return showToast(`خطا در ارتباط با سرور (کد ${res.status}).`, 'error');
-          }
+          if (!res.ok) return showToast(`خطا در ارتباط با سرور (کد ${res.status}).`, 'error');
           const rows = await res.json().catch(() => []);
           const dbHash = Array.isArray(rows) ? rows[0]?.password_hash : null;
-          if (!dbHash) {
-            return showToast('هش رمز عبور در دیتابیس یافت نشد (ستون password_hash یا RLS را بررسی کنید).', 'error');
-          }
-          if (dbHash === 'MANAGED_BY_SUPABASE_AUTH') {
-            return showToast('این حساب با Supabase Auth ثبت شده؛ رمز عبور را بررسی کنید.', 'error');
-          }
+          if (!dbHash) return showToast('هش رمز عبور در دیتابیس یافت نشد.', 'error');
+          if (dbHash === 'MANAGED_BY_SUPABASE_AUTH') return showToast('این حساب با Supabase Auth ثبت شده؛ رمز عبور را بررسی کنید.', 'error');
           const normalizedDb = String(dbHash).trim().toLowerCase();
           const normalizedInput = String(passHash).trim().toLowerCase();
-          const legacyB64 = (() => {
-            try { return btoa(password).trim(); } catch { return ''; }
-          })();
-          if (normalizedDb !== normalizedInput && normalizedDb !== legacyB64) {
-            return showToast('اطلاعات ورود نادرست است.', 'error');
-          }
+          const legacyB64 = (() => { try { return btoa(password).trim(); } catch { return ''; } })();
+          if (normalizedDb !== normalizedInput && normalizedDb !== legacyB64) return showToast('اطلاعات ورود نادرست است.', 'error');
         } else if (authRes.data?.access_token && !isJwtExpired(authRes.data.access_token)) {
           try { localStorage.setItem(AUTH_TOKEN_KEY, authRes.data.access_token); } catch {}
         }
@@ -1276,7 +1276,6 @@
         currentUserRef.current = loggedInUser;
         try { localStorage.setItem(SESSION_KEY, user.id); } catch {}
         showToast(`خوش آمدید ${user.display_name}!`);
-
         supabase.from('vyro_users').update({ is_online: true, last_seen: Date.now() }).eq('id', user.id).catch?.(() => {});
         setTimeout(() => fetchAllData(false), 50);
       };
@@ -1291,29 +1290,18 @@
         setActiveTab('chats');
         setShowChatInfo(false);
         showToast('از حساب کاربری خارج شدید.');
-
-        if (userId) {
-          supabase.from('vyro_users').update({ is_online: false, last_seen: Date.now() }).eq('id', userId).catch?.(() => {});
-        }
+        if (userId) supabase.from('vyro_users').update({ is_online: false, last_seen: Date.now() }).eq('id', userId).catch?.(() => {});
         supabase.auth.signOut().catch?.(() => {});
       };
 
       const handleRecoveryRequest = async (phone, note) => {
         if (!/^09\d{9}$/.test(phone.trim())) return showToast('شماره تلفن معتبر نیست.', 'error');
-        const { error } = await supabase.from('vyro_recovery').insert([{
-          phone: phone.trim(),
-          note: note.trim(),
-          status: 'pending',
-          created_at: Date.now()
-        }]);
+        const { error } = await supabase.from('vyro_recovery').insert([{ phone: phone.trim(), note: note.trim(), status: 'pending', created_at: Date.now() }]);
         if (error) return showToast(`خطا در ارسال درخواست: ${error.message}`, 'error');
         showToast('درخواست بازیابی شما برای مدیر ارسال شد.');
         setAuthView('login');
       };
 
-      // ==========================================
-      // ۵. بررسی حریم خصوصی
-      // ==========================================
       const canViewField = useCallback((targetUser, field) => {
         if (!targetUser || !currentUser) return false;
         if (targetUser.id === currentUser.id) return true;
@@ -1327,12 +1315,111 @@
       }, [currentUser]);
 
       // ==========================================
+      // ۵. ارسال و دریافت گیفت (Admin نامحدود + کاربران عادی از موجودی خودشان)
+      // ==========================================
+      const handleSendGift = async ({ recipientUser, giftId, note = '', sourceGiftRowId = null, chatId = null }) => {
+        if (!currentUser || !recipientUser) return;
+        const gift = getGiftById(giftId);
+        const isAdmin = currentUser.role === 'admin';
+
+        if (!isAdmin && !sourceGiftRowId) {
+          return showToast('شما فقط می‌توانید گیفت‌هایی که در موجودی خود دارید را به دوستانتان ارسال کنید.', 'error');
+        }
+
+        const safeNote = sanitizeText(note);
+        const now = Date.now();
+        const newGiftRecord = {
+          id: `gift_${now}_${Math.random().toString(36).slice(2, 8)}`,
+          gift_id: giftId,
+          sender_id: currentUser.id,
+          sender_name: currentUser.display_name,
+          recipient_id: recipientUser.id,
+          note: safeNote,
+          is_featured: false,
+          created_at: now
+        };
+
+        // اگر کاربر عادی است، یک عدد از موجودی خودش کسر می‌شود
+        if (!isAdmin && sourceGiftRowId) {
+          const delRes = await supabase.from('vyro_gifts').delete().eq('id', sourceGiftRowId);
+          setGiftsList(prev => {
+            const next = prev.filter(g => g.id !== sourceGiftRowId);
+            writeLocalGifts(next);
+            return next;
+          });
+          if (delRes.error) {
+            // fallback محلی بدون شکستن UI
+          }
+        }
+
+        const insRes = await supabase.from('vyro_gifts').insert([{
+          gift_id: newGiftRecord.gift_id,
+          sender_id: newGiftRecord.sender_id,
+          sender_name: newGiftRecord.sender_name,
+          recipient_id: newGiftRecord.recipient_id,
+          note: newGiftRecord.note,
+          is_featured: false,
+          created_at: newGiftRecord.created_at
+        }]).select().single();
+
+        const finalRecord = (!insRes.error && insRes.data) ? insRes.data : newGiftRecord;
+        setGiftsList(prev => {
+          const next = [finalRecord, ...prev];
+          writeLocalGifts(next);
+          return next;
+        });
+
+        // ارسال کارت گیفت در گفتگوی خصوصی (اگر وجود داشته باشد)
+        const targetChat = (chatId && chatsList.find(c => c.id === chatId)) || chatsList.find(c =>
+          c.type === 'private' &&
+          c.participants?.includes(currentUser.id) &&
+          c.participants?.includes(recipientUser.id)
+        );
+        if (targetChat) {
+          const msgPayloadText = JSON.stringify({ giftId, note: safeNote });
+          const createdAt = Date.now();
+          const clientMsgId = generateClientMsgId();
+          const preview = `🎁 گیفت ${gift.title}`;
+          const msgObj = {
+            chat_id: targetChat.id,
+            sender_id: currentUser.id,
+            type: 'gift',
+            text: msgPayloadText,
+            file_name: gift.title,
+            reactions: {},
+            read_by: [currentUser.id],
+            created_at: createdAt,
+            client_msg_id: clientMsgId
+          };
+          const { data: msgData } = await supabase.from('vyro_messages').insert([msgObj]).select().single();
+          setMessagesList(prev => [...prev, msgData || { ...msgObj, id: clientMsgId, _status: 'sent' }]);
+          setChatsList(prev => prev.map(c => c.id === targetChat.id ? { ...c, last_message: preview, last_message_time: createdAt } : c));
+          supabase.from('vyro_chats').update({ last_message: preview, last_message_time: createdAt }).eq('id', targetChat.id).catch?.(() => {});
+        }
+
+        if (isAdmin) {
+          logAudit('ارسال گیفت ویژه', 'user', recipientUser.id, `${gift.title}${safeNote ? ` - ${safeNote}` : ''}`);
+        }
+        showToast(`گیفت «${gift.title}» با موفقیت برای ${recipientUser.display_name} ارسال شد! 🎁`);
+        setShowGiftModal(null);
+      };
+
+      const handleToggleFeaturedGift = async (giftRow) => {
+        const nextVal = !giftRow.is_featured;
+        setGiftsList(prev => {
+          const next = prev.map(g => g.id === giftRow.id ? { ...g, is_featured: nextVal } : g);
+          writeLocalGifts(next);
+          return next;
+        });
+        await supabase.from('vyro_gifts').update({ is_featured: nextVal }).eq('id', giftRow.id);
+        showToast(nextVal ? 'گیفت در پروفایل شما ویژه (پین) شد.' : 'حالت ویژه گیفت برداشته شد.');
+      };
+
+      // ==========================================
       // ۶. مدیریت کانال رسمی، دوستان، گروه‌ها، پیام‌ها و گزارش‌ها
       // ==========================================
       const handleCreateOfficialChannel = async () => {
-        if (!currentUser || currentUser.role !== 'admin') {
-          return showToast('فقط مدیر سیستم اجازه ایجاد کانال رسمی را دارد.', 'error');
-        }
+        if (!currentUser || currentUser.role !== 'admin') return showToast('فقط مدیر سیستم اجازه ایجاد کانال رسمی را دارد.', 'error');
         const existing = chatsList.find(isOfficialChannel);
         if (existing) {
           setSelectedChatId(existing.id);
@@ -1340,14 +1427,8 @@
           return showToast('کانال رسمی VYRØ از قبل وجود دارد.');
         }
 
-        const allUserIds = Array.from(new Set([
-          currentUser.id,
-          ...usersList.map(u => u.id)
-        ]));
-        const allAdminIds = Array.from(new Set([
-          currentUser.id,
-          ...usersList.filter(u => u.role === 'admin').map(u => u.id)
-        ]));
+        const allUserIds = Array.from(new Set([currentUser.id, ...usersList.map(u => u.id)]));
+        const allAdminIds = Array.from(new Set([currentUser.id, ...usersList.filter(u => u.role === 'admin').map(u => u.id)]));
 
         const payload = {
           type: 'channel',
@@ -1366,9 +1447,7 @@
         };
 
         const { data, error } = await supabase.from('vyro_chats').insert([payload]).select().single();
-        if (error) {
-          return showToast(`خطا در ایجاد کانال رسمی: ${error.message}`, 'error');
-        }
+        if (error) return showToast(`خطا در ایجاد کانال رسمی: ${error.message}`, 'error');
         if (data) {
           setChatsList(prev => [data, ...prev]);
           setSelectedChatId(data.id);
@@ -1379,44 +1458,21 @@
       };
 
       const handleUpdateOfficialChannel = async (chat, updates) => {
-        if (!canManageChannel(chat, currentUser)) {
-          return showToast('فقط مدیر کانال اجازه ویرایش اطلاعات کانال رسمی را دارد.', 'error');
-        }
+        if (!canManageChannel(chat, currentUser)) return showToast('فقط مدیر کانال اجازه ویرایش اطلاعات کانال رسمی را دارد.', 'error');
         const safeName = updates.name !== undefined ? sanitizeText(updates.name) : chat.name;
         const safeBio = updates.bio !== undefined ? sanitizeText(updates.bio) : (chat.bio || '');
         const safeAvatar = updates.avatar !== undefined ? updates.avatar : chat.avatar;
+        if (!safeName) return showToast('نام کانال نمی‌تواند خالی باشد.', 'error');
 
-        if (!safeName) {
-          return showToast('نام کانال نمی‌تواند خالی باشد.', 'error');
-        }
-
-        const patch = {
-          name: safeName,
-          bio: safeBio,
-          avatar: safeAvatar
-        };
-
-        // به‌روزرسانی فوری در State کلاینت
+        const patch = { name: safeName, bio: safeBio, avatar: safeAvatar };
         setChatsList(prev => prev.map(c => c.id === chat.id ? { ...c, ...patch } : c));
-
         const { error } = await supabase.from('vyro_chats').update(patch).eq('id', chat.id);
         if (error) {
           showToast(`خطا در بروزرسانی کانال: ${error.message}`, 'error');
           fetchAllData(false);
           return;
         }
-
-        if (safeName !== chat.name) {
-          await logAudit(
-            'تغییر نام کانال رسمی',
-            'channel',
-            chat.id,
-            `از «${chat.name}» به «${safeName}»`,
-            { old_name: chat.name, new_name: safeName }
-          );
-        } else {
-          await logAudit('ویرایش اطلاعات کانال رسمی', 'channel', chat.id, safeName);
-        }
+        await logAudit(safeName !== chat.name ? 'تغییر نام کانال رسمی' : 'ویرایش اطلاعات کانال رسمی', 'channel', chat.id, safeName);
         showToast('اطلاعات کانال رسمی با موفقیت ذخیره شد.');
       };
 
@@ -1424,18 +1480,13 @@
         const target = usersList.find(u => u.phone === phone.trim());
         if (!target) return showToast('کاربری با این شماره یافت نشد.', 'error');
         if (target.id === currentUser.id) return showToast('نمی‌توانید خودتان را اضافه کنید.', 'error');
-
         const myFriends = currentUser.friends || [];
         if (!myFriends.includes(target.id)) {
           await supabase.from('vyro_users').update({ friends: [...myFriends, target.id] }).eq('id', currentUser.id);
         }
-
         const existingChat = chatsList.find(c =>
-          c.type === 'private' &&
-          c.participants?.includes(currentUser.id) &&
-          c.participants?.includes(target.id)
+          c.type === 'private' && c.participants?.includes(currentUser.id) && c.participants?.includes(target.id)
         );
-
         if (!existingChat) {
           const { data, error } = await supabase.from('vyro_chats').insert([{
             type: 'private',
@@ -1464,7 +1515,6 @@
           const u = usersList.find(x => x.phone === p);
           if (u && !memberIds.includes(u.id)) memberIds.push(u.id);
         });
-
         const { data, error } = await supabase.from('vyro_chats').insert([{
           type: 'group',
           name: name.trim(),
@@ -1489,26 +1539,18 @@
       const isMuted = currentUser?.muted_until && Number(currentUser.muted_until) > Date.now();
 
       const sendMessage = async (type = 'text', content = '', fileName = '') => {
-        if (!selectedChatId || !currentUser) return;
-        if (isSendingRef.current) return;
-
+        if (!selectedChatId || !currentUser || isSendingRef.current) return;
         const active = chatsList.find(c => c.id === selectedChatId);
-        if (!active) {
-          return showToast('گفتگوی مورد نظر یافت نشد.', 'error');
-        }
+        if (!active) return showToast('گفتگوی مورد نظر یافت نشد.', 'error');
 
         const isChannel = isChannelChat(active);
         if (isChannel) {
-          if (!canManageChannel(active, currentUser)) {
-            return showToast('فقط مدیر کانال امکان ارسال پیام دارد.', 'error');
-          }
+          if (!canManageChannel(active, currentUser)) return showToast('فقط مدیر کانال امکان ارسال پیام دارد.', 'error');
         } else if (!active.participants?.includes(currentUser.id)) {
           return showToast('شما عضو این گفتگو نیستید.', 'error');
         }
 
-        if (active?.status === 'restricted' || active?.status === 'banned') {
-          return showToast('این گفتگو توسط مدیر محدود شده است.', 'error');
-        }
+        if (active?.status === 'restricted' || active?.status === 'banned') return showToast('این گفتگو توسط مدیر محدود شده است.', 'error');
         if (currentUser.is_banned || (currentUser.muted_until && Number(currentUser.muted_until) > Date.now())) {
           return showToast('حساب شما به دلیل محدودیت مدیریتی اجازه ارسال پیام ندارد.', 'error');
         }
@@ -1519,9 +1561,7 @@
         }
 
         if (editingMsg) {
-          if (isChannel && !canManageChannel(active, currentUser)) {
-            return showToast('فقط مدیر کانال اجازه ویرایش پیام را دارد.', 'error');
-          }
+          if (isChannel && !canManageChannel(active, currentUser)) return showToast('فقط مدیر کانال اجازه ویرایش پیام را دارد.', 'error');
           isSendingRef.current = true;
           setIsSending(true);
           try {
@@ -1541,9 +1581,7 @@
           return;
         }
 
-        if (!checkRateLimit(`msg_${currentUser.id}`, 20, 15000)) {
-          return showToast('سرعت ارسال پیام بیش از حد مجاز است.', 'error');
-        }
+        if (!checkRateLimit(`msg_${currentUser.id}`, 20, 15000)) return showToast('سرعت ارسال پیام بیش از حد مجاز است.', 'error');
 
         isSendingRef.current = true;
         setIsSending(true);
@@ -1588,7 +1626,6 @@
           };
 
           let { data, error } = await supabase.from('vyro_messages').insert([payload]).select().single();
-
           if (error && String(error.message || '').toLowerCase().includes('client_msg_id')) {
             const fallbackPayload = { ...payload };
             delete fallbackPayload.client_msg_id;
@@ -1604,15 +1641,9 @@
           }
 
           setMessagesList(prev => prev.map(m =>
-            m.client_msg_id === clientMsgId
-              ? { ...(data || optimisticMsg), client_msg_id: clientMsgId, _status: 'sent' }
-              : m
+            m.client_msg_id === clientMsgId ? { ...(data || optimisticMsg), client_msg_id: clientMsgId, _status: 'sent' } : m
           ));
-
-          supabase.from('vyro_chats').update({
-            last_message: previewText,
-            last_message_time: createdAt
-          }).eq('id', selectedChatId).catch?.(() => {});
+          supabase.from('vyro_chats').update({ last_message: previewText, last_message_time: createdAt }).eq('id', selectedChatId).catch?.(() => {});
         } finally {
           isSendingRef.current = false;
           setIsSending(false);
@@ -1631,12 +1662,8 @@
 
       const toggleRecording = async () => {
         const active = chatsList.find(c => c.id === selectedChatId);
-        if (isChannelChat(active) && !canManageChannel(active, currentUser)) {
-          return showToast('فقط مدیر کانال امکان ارسال پیام دارد.', 'error');
-        }
-        if (isMuted) {
-          return showToast('ارسال پیام صوتی برای شما موقتاً محدود شده است.', 'error');
-        }
+        if (isChannelChat(active) && !canManageChannel(active, currentUser)) return showToast('فقط مدیر کانال امکان ارسال پیام دارد.', 'error');
+        if (isMuted) return showToast('ارسال پیام صوتی برای شما موقتاً محدود شده است.', 'error');
         if (isRecording) {
           mediaRecorderRef.current?.stop();
           setIsRecording(false);
@@ -1662,12 +1689,32 @@
         }
       };
 
+      // واکنش چندکاربره با سقف ۳ واکنش به ازای هر کاربر روی یک پیام
       const toggleReaction = async (msg, emoji) => {
-        const reactions = { ...(msg.reactions || {}) };
-        if (reactions[currentUser.id] === emoji) delete reactions[currentUser.id];
-        else reactions[currentUser.id] = emoji;
+        const cleanEmoji = String(emoji || '').trim();
+        if (!cleanEmoji) return;
+
+        const reactions = normalizeReactions(msg.reactions);
+        const uid = String(currentUser.id);
+        const usersForEmoji = reactions[cleanEmoji] ? [...reactions[cleanEmoji]] : [];
+
+        if (usersForEmoji.includes(uid)) {
+          // برداشتن واکنش
+          const nextUsers = usersForEmoji.filter(id => id !== uid);
+          if (nextUsers.length === 0) delete reactions[cleanEmoji];
+          else reactions[cleanEmoji] = nextUsers;
+        } else {
+          // بررسی سقف مجاز واکنش کاربر روی این پیام
+          const currentUserCount = Object.values(reactions).filter(arr => arr.includes(uid)).length;
+          if (currentUserCount >= MAX_REACTIONS_PER_USER) {
+            return showToast(`حداکثر می‌توانید ${toPersianDigits(MAX_REACTIONS_PER_USER)} واکنش روی هر پیام ثبت کنید.`, 'error');
+          }
+          reactions[cleanEmoji] = [...usersForEmoji, uid];
+        }
+
         setMessagesList(prev => prev.map(m => m.id === msg.id ? { ...m, reactions } : m));
         setShowEmojiPicker(null);
+        setCustomEmojiInput('');
         setActiveActionMsgId(null);
         await supabase.from('vyro_messages').update({ reactions }).eq('id', msg.id);
       };
@@ -1681,41 +1728,26 @@
         }
         setActiveActionMsgId(null);
         setShowEmojiPicker(null);
-        setDeletingMsgIds(prev => {
-          const next = new Set(prev);
-          next.add(msgId);
-          return next;
-        });
+        setDeletingMsgIds(prev => { const next = new Set(prev); next.add(msgId); return next; });
         await new Promise(resolve => setTimeout(resolve, 240));
         if (target._status !== 'pending' && target._status !== 'failed') {
           await supabase.from('vyro_messages').delete().eq('id', msgId);
         }
         setMessagesList(prev => prev.filter(m => m.id !== msgId));
-        setDeletingMsgIds(prev => {
-          const next = new Set(prev);
-          next.delete(msgId);
-          return next;
-        });
+        setDeletingMsgIds(prev => { const next = new Set(prev); next.delete(msgId); return next; });
         showToast('پیام حذف شد.');
       };
 
       const handleSubmitReport = async ({ reason, description, evidenceMsg }) => {
         const active = chatsList.find(c => c.id === selectedChatId);
         if (!active) return;
-
-        const reportedUserId = active.type === 'private'
-          ? active.participants?.find(id => id !== currentUser.id)
-          : null;
-
+        const reportedUserId = active.type === 'private' ? active.participants?.find(id => id !== currentUser.id) : null;
         const duplicate = reportsList.find(r =>
-          r.reporter_id === currentUser.id &&
-          r.chat_id === selectedChatId &&
+          r.reporter_id === currentUser.id && r.chat_id === selectedChatId &&
           (r.status === 'new' || r.status === 'pending' || r.status === 'reviewing') &&
           Date.now() - Number(r.created_at) < 24 * 60 * 60 * 1000
         );
-        if (duplicate) {
-          return showToast('شما قبلاً یک گزارش فعال برای این گفتگو ثبت کرده‌اید و در حال بررسی است.', 'error');
-        }
+        if (duplicate) return showToast('شما قبلاً یک گزارش فعال برای این گفتگو ثبت کرده‌اید و در حال بررسی است.', 'error');
 
         const { error } = await supabase.from('vyro_reports').insert([{
           chat_id: selectedChatId,
@@ -1726,13 +1758,12 @@
           description: description?.trim() || '',
           evidence_msg_id: evidenceMsg?.id || null,
           evidence_text: evidenceMsg?.text || null,
-          evidence_type: evidenceMsg?.type || (typeof evidenceMsg?.text === 'string' && evidenceMsg.text.startsWith('data:audio') ? 'audio' : typeof evidenceMsg?.text === 'string' && evidenceMsg.text.startsWith('data:image') ? 'image' : 'text'),
+          evidence_type: evidenceMsg?.type || 'text',
           evidence_file_name: evidenceMsg?.file_name || null,
           status: 'new',
           admin_note: '',
           created_at: Date.now()
         }]);
-
         if (error) return showToast(`خطا در ثبت گزارش: ${error.message}`, 'error');
         setShowReportModal(false);
         setEvidenceMessage(null);
@@ -1740,16 +1771,11 @@
         fetchAllData(false);
       };
 
-      // ==========================================
-      // ۷. محاسبات نمایشی (پین خودکار کانال رسمی در بالای لیست گفتگوها برای همه کاربران)
-      // ==========================================
       const officialChannel = useMemo(() => chatsList.find(isOfficialChannel) || null, [chatsList]);
 
       const myChats = useMemo(() => {
         if (!currentUser) return [];
-        const visible = chatsList.filter(c =>
-          c.participants?.includes(currentUser.id) || isOfficialChannel(c)
-        );
+        const visible = chatsList.filter(c => c.participants?.includes(currentUser.id) || isOfficialChannel(c));
         return [...visible].sort((a, b) => {
           const aOff = isOfficialChannel(a) ? 1 : 0;
           const bOff = isOfficialChannel(b) ? 1 : 0;
@@ -1766,9 +1792,7 @@
       const activeChatMessages = useMemo(() => {
         if (!selectedChatId) return [];
         let msgs = messagesList.filter(m => m.chat_id === selectedChatId);
-        if (chatSearchQuery.trim()) {
-          msgs = msgs.filter(m => m.text?.toLowerCase().includes(chatSearchQuery.toLowerCase()));
-        }
+        if (chatSearchQuery.trim()) msgs = msgs.filter(m => m.text?.toLowerCase().includes(chatSearchQuery.toLowerCase()));
         return msgs;
       }, [messagesList, selectedChatId, chatSearchQuery]);
 
@@ -1778,34 +1802,24 @@
         return usersList.find(u => u.id === otherId) || null;
       }, [currentUser, usersList]);
 
-      const myWarnings = useMemo(() =>
-        warningsList.filter(w => w.user_id === currentUser?.id),
-        [warningsList, currentUser]
-      );
+      const myWarnings = useMemo(() => warningsList.filter(w => w.user_id === currentUser?.id), [warningsList, currentUser]);
       const unreadWarningsCount = myWarnings.filter(w => !w.is_read).length;
-
-      const myReports = useMemo(() =>
-        reportsList.filter(r => r.reporter_id === currentUser?.id),
-        [reportsList, currentUser]
-      );
+      const myReports = useMemo(() => reportsList.filter(r => r.reporter_id === currentUser?.id), [reportsList, currentUser]);
+      const myReceivedGifts = useMemo(() => giftsList.filter(g => g.recipient_id === currentUser?.id), [giftsList, currentUser]);
 
       useEffect(() => {
         if (!selectedChatId || !currentUser) return;
         const unread = activeChatMessages.filter(msg =>
-          msg.sender_id !== currentUser.id &&
-          msg._status !== 'pending' &&
-          !msg.read_by?.includes(currentUser.id)
+          msg.sender_id !== currentUser.id && msg._status !== 'pending' && !msg.read_by?.includes(currentUser.id)
         );
         unread.forEach(msg => {
-          supabase.from('vyro_messages').update({
-            read_by: [...(msg.read_by || []), currentUser.id]
-          }).eq('id', msg.id).catch?.(() => {});
+          supabase.from('vyro_messages').update({ read_by: [...(msg.read_by || []), currentUser.id] }).eq('id', msg.id).catch?.(() => {});
         });
       }, [selectedChatId, activeChatMessages, currentUser]);
 
       if (isLoading) {
         return (
-          <div dir="rtl" className={`vyro-motion-root min-h-[100dvh] flex items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ${isDark ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`}>
+          <div dir="rtl" className={`vyro-motion-root min-h-[100dvh] flex items-center justify-center ${isDark ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`}>
             <VyroMotionStyles />
             <div className="vyro-panel-in flex flex-col items-center gap-4">
               <VyroLogo size="lg" isDark={isDark} className="animate-pulse" />
@@ -1834,29 +1848,17 @@
       if (currentUser.is_banned) {
         const isPerm = !currentUser.ban_until;
         return (
-          <div dir="rtl" className={`vyro-motion-root min-h-[100dvh] flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] ${isDark ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-900'}`}>
+          <div dir="rtl" className={`vyro-motion-root min-h-[100dvh] flex items-center justify-center p-4 ${isDark ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-900'}`}>
             <VyroMotionStyles />
             <div className={`vyro-card w-full max-w-md p-8 rounded-3xl border shadow-2xl text-center space-y-4 ${isDark ? 'bg-slate-900 border-rose-900/50' : 'bg-white border-rose-200'}`}>
-              <div className="flex justify-center">
-                <VyroLogo size="sm" isDark={isDark} />
-              </div>
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500">
-                <Ban className="w-8 h-8" />
-              </div>
+              <div className="flex justify-center"><VyroLogo size="sm" isDark={isDark} /></div>
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500"><Ban className="w-8 h-8" /></div>
               <h2 className="text-xl font-black text-rose-500">حساب کاربری شما مسدود شده است</h2>
-              <p className="text-sm opacity-80">
-                دلیل محدودیت: <span className="font-bold">{currentUser.ban_reason || 'تخلف از قوانین VYRØ'}</span>
-              </p>
+              <p className="text-sm opacity-80">دلیل محدودیت: <span className="font-bold">{currentUser.ban_reason || 'تخلف از قوانین VYRØ'}</span></p>
               <div className={`p-3 rounded-2xl text-xs ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                {isPerm ? (
-                  <p className="font-bold text-rose-400">نوع محدودیت: مسدودسازی دائمی</p>
-                ) : (
-                  <p>تاریخ پایان مسدودسازی: <span className="font-bold">{formatDateTime(currentUser.ban_until)}</span></p>
-                )}
+                {isPerm ? <p className="font-bold text-rose-400">نوع محدودیت: مسدودسازی دائمی</p> : <p>تاریخ پایان مسدودسازی: <span className="font-bold">{formatDateTime(currentUser.ban_until)}</span></p>}
               </div>
-              <button onClick={handleLogout} className="vyro-btn w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">
-                خروج از حساب
-              </button>
+              <button onClick={handleLogout} className="vyro-btn w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">خروج از حساب</button>
             </div>
           </div>
         );
@@ -1880,12 +1882,7 @@
             </div>
           )}
 
-          {isSidebarOpen && (
-            <div
-              onClick={() => setIsSidebarOpen(false)}
-              className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 vyro-backdrop-in"
-            />
-          )}
+          {isSidebarOpen && <div onClick={() => setIsSidebarOpen(false)} className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 vyro-backdrop-in" />}
 
           <aside className={`fixed inset-y-0 right-0 z-50 flex flex-col h-full w-[90vw] max-w-sm sm:w-80 lg:w-96 border-l pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-out ${isSidebarOpen ? 'translate-x-0 shadow-2xl' : 'translate-x-full'} ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} shrink-0`}>
             <header className="p-3.5 flex items-center justify-between border-b border-inherit shrink-0">
@@ -1897,15 +1894,9 @@
                 <button onClick={() => setIsDark(!isDark)} className={secondaryBtnCls} title="تغییر تم">
                   {isDark ? <Sun className="vyro-icon-spin w-4 h-4 text-amber-400" /> : <Moon className="vyro-icon-spin w-4 h-4" />}
                 </button>
-                <button onClick={() => setShowAddFriendModal(true)} className={secondaryBtnCls} title="افزودن دوست">
-                  <UserPlus className="w-4 h-4" />
-                </button>
-                <button onClick={() => setShowNewGroupModal(true)} className={secondaryBtnCls} title="گروه جدید">
-                  <Plus className="w-4 h-4" />
-                </button>
-                <button onClick={() => setIsSidebarOpen(false)} className={secondaryBtnCls} title="بستن منو">
-                  <X className="w-4 h-4" />
-                </button>
+                <button onClick={() => setShowAddFriendModal(true)} className={secondaryBtnCls} title="افزودن دوست"><UserPlus className="w-4 h-4" /></button>
+                <button onClick={() => setShowNewGroupModal(true)} className={secondaryBtnCls} title="گروه جدید"><Plus className="w-4 h-4" /></button>
+                <button onClick={() => setIsSidebarOpen(false)} className={secondaryBtnCls} title="بستن منو"><X className="w-4 h-4" /></button>
               </div>
             </header>
 
@@ -1913,19 +1904,10 @@
               <div className="p-3 shrink-0 space-y-2">
                 <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-colors duration-200 focus-within:ring-2 focus-within:ring-indigo-500/40 ${isDark ? 'bg-slate-800/80 border-slate-700/60' : 'bg-slate-100 border-slate-200/80'}`}>
                   <Search className="w-4 h-4 opacity-50" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="جست‌وجو در گفتگوها..."
-                    className="bg-transparent outline-none text-sm w-full"
-                  />
+                  <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="جست‌وجو در گفتگوها..." className="bg-transparent outline-none text-sm w-full" />
                 </div>
                 {currentUser.role === 'admin' && !officialChannel && (
-                  <button
-                    onClick={handleCreateOfficialChannel}
-                    className="vyro-btn w-full py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 text-xs font-bold flex items-center justify-center gap-2"
-                  >
+                  <button onClick={handleCreateOfficialChannel} className="vyro-btn w-full py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 text-xs font-bold flex items-center justify-center gap-2">
                     <Megaphone className="w-3.5 h-3.5" />
                     ایجاد کانال رسمی VYRØ
                   </button>
@@ -1951,6 +1933,7 @@
                       const partner = getChatPartner(chat);
                       const isChannel = isChannelChat(chat);
                       const isOfficial = isOfficialChannel(chat);
+                      const isPartnerAdmin = chat.type === 'private' && partner?.role === 'admin';
                       const title = (chat.type === 'group' || isChannel) ? chat.name : (partner?.display_name || 'کاربر حذف‌شده');
                       const showAv = chat.type === 'group' || isChannel || canViewField(partner, 'avatarVisibility');
                       const avatar = (chat.type === 'group' || isChannel) ? chat.avatar : (showAv ? partner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`);
@@ -1974,9 +1957,7 @@
                               ? 'bg-indigo-600/25 text-white border border-indigo-500/45 shadow-sm'
                               : 'bg-indigo-50 text-indigo-950 border border-indigo-500/35 shadow-sm'
                             : isOfficial
-                              ? isDark
-                                ? 'bg-sky-500/10 border border-sky-500/25 hover:bg-sky-500/15'
-                                : 'bg-sky-50 border border-sky-200 hover:bg-sky-100/80'
+                              ? isDark ? 'bg-sky-500/10 border border-sky-500/25 hover:bg-sky-500/15' : 'bg-sky-50 border border-sky-200 hover:bg-sky-100/80'
                               : isDark ? 'border border-transparent hover:bg-slate-800/70' : 'border border-transparent hover:bg-slate-100'
                           }`}
                         >
@@ -1995,7 +1976,13 @@
                             <div className="flex items-center justify-between mb-1">
                               <span className="font-semibold text-sm truncate inline-flex items-center gap-1.5 min-w-0">
                                 <span className="truncate">{title}</span>
-                                {isOfficial && <VerifiedBadge size="sm" isDark={isDark} />}
+                                {(isOfficial || isPartnerAdmin) && (
+                                  <VerifiedBadge
+                                    size="sm"
+                                    isDark={isDark}
+                                    title={isOfficial ? 'کانال رسمی و تأییدشده VYRØ' : 'مدیر رسمی VYRØ'}
+                                  />
+                                )}
                               </span>
                               <span className="text-[11px] opacity-60 shrink-0 mr-1">{formatTime(chat.last_message_time)}</span>
                             </div>
@@ -2023,38 +2010,29 @@
                     showToast={showToast}
                     onUpdated={() => fetchAllData(false)}
                     usersList={usersList}
-                    warnings={myWarnings}
-                    reports={myReports}
-                    unreadWarningsCount={unreadWarningsCount}
-                    onMarkWarningRead={async (wId) => {
-                      await supabase.from('vyro_warnings').update({ is_read: true }).eq('id', wId);
-                      fetchAllData(false);
-                    }}
+                    myGifts={myReceivedGifts}
+                    onToggleFeaturedGift={handleToggleFeaturedGift}
+                    onOpenGiftSend={() => setShowGiftModal({ recipientUser: null, chatId: null })}
                   />
                 </div>
               )}
 
               {activeTab === 'admin' && currentUser.role === 'admin' && (
-                <div className="p-3 text-xs opacity-70 text-center">
-                  پنل مدیریت کامل در بخش اصلی نمایش داده شده است.
-                </div>
+                <div className="p-3 text-xs opacity-70 text-center">پنل مدیریت کامل در بخش اصلی نمایش داده شده است.</div>
               )}
             </div>
 
             <nav className={`p-2 border-t flex items-center justify-around shrink-0 ${isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'}`}>
               <button onClick={() => setActiveTab('chats')} className={`vyro-btn min-h-[44px] flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-[11px] ${activeTab === 'chats' ? 'text-indigo-500 font-bold' : 'opacity-60 hover:opacity-100'}`}>
-                <MessageSquare className="w-5 h-5" />
-                گفتگوها
+                <MessageSquare className="w-5 h-5" />گفتگوها
               </button>
               <button onClick={() => setActiveTab('profile')} className={`vyro-btn min-h-[44px] relative flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-[11px] ${activeTab === 'profile' ? 'text-indigo-500 font-bold' : 'opacity-60 hover:opacity-100'}`}>
-                <Settings className="w-5 h-5" />
-                پروفایل
+                <Settings className="w-5 h-5" />پروفایل
                 {unreadWarningsCount > 0 && <span className="vyro-badge-pop absolute top-1 left-2 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] flex items-center justify-center font-bold">{unreadWarningsCount}</span>}
               </button>
               {currentUser.role === 'admin' && (
                 <button onClick={() => { setActiveTab('admin'); setSelectedChatId(null); setIsSidebarOpen(false); }} className={`vyro-btn min-h-[44px] flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-[11px] ${activeTab === 'admin' ? 'text-violet-400 font-bold' : 'opacity-60 hover:opacity-100'}`}>
-                  <Shield className="w-5 h-5" />
-                  مدیریت
+                  <Shield className="w-5 h-5" />مدیریت
                 </button>
               )}
             </nav>
@@ -2066,16 +2044,13 @@
                 currentUser={currentUser}
                 usersList={usersList}
                 chatsList={chatsList}
-                messagesList={messagesList}
                 reportsList={reportsList}
                 recoveryList={recoveryList}
                 warningsList={warningsList}
+                giftsList={giftsList}
                 myWarnings={myWarnings}
                 myReports={myReports}
-                onMarkWarningRead={async (wId) => {
-                  await supabase.from('vyro_warnings').update({ is_read: true }).eq('id', wId);
-                  fetchAllData(false);
-                }}
+                onMarkWarningRead={async (wId) => { await supabase.from('vyro_warnings').update({ is_read: true }).eq('id', wId); fetchAllData(false); }}
                 auditLogs={auditLogs}
                 isDark={isDark}
                 showToast={showToast}
@@ -2084,52 +2059,31 @@
                 onUpdated={() => fetchAllData(false)}
                 onBack={() => setActiveTab('chats')}
                 onCreateOfficialChannel={handleCreateOfficialChannel}
-                onOpenChat={(chatId) => {
-                  setSelectedChatId(chatId);
-                  setActiveTab('chats');
-                }}
+                onOpenChat={(chatId) => { setSelectedChatId(chatId); setActiveTab('chats'); }}
+                onOpenGiftModal={(targetUser) => setShowGiftModal({ recipientUser: targetUser, chatId: null })}
               />
             </main>
           ) : (
             <main className="flex-1 flex flex-col h-full min-w-0 relative w-full">
               {!activeChat ? (
-                <div className="vyro-panel-in flex-1 flex flex-col items-center justify-center p-6 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-center opacity-80 relative">
-                  <button
-                    onClick={() => setIsSidebarOpen(true)}
-                    className={`${secondaryBtnCls} absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 min-w-[44px] min-h-[44px]`}
-                    title="باز کردن منو"
-                  >
+                <div className="vyro-panel-in flex-1 flex flex-col items-center justify-center p-6 text-center opacity-80 relative">
+                  <button onClick={() => setIsSidebarOpen(true)} className={`${secondaryBtnCls} absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 min-w-[44px] min-h-[44px]`} title="باز کردن منو">
                     <Menu className="w-5 h-5" />
                   </button>
-                  <div className="mb-4">
-                    <VyroLogo size="lg" isDark={isDark} />
-                  </div>
+                  <div className="mb-4"><VyroLogo size="lg" isDark={isDark} /></div>
                   <h2 className="text-xl font-bold mb-2 flex flex-wrap items-center justify-center gap-1.5">
-                    <span>به پیام‌رسان</span>
-                    <VyroLogo size="sm" isDark={isDark} showMark={false} />
-                    <span>خوش آمدید</span>
+                    <span>به پیام‌رسان</span><VyroLogo size="sm" isDark={isDark} showMark={false} /><span>خوش آمدید</span>
                   </h2>
                   <p className="text-sm max-w-sm opacity-75">یک گفتگو را از فهرست انتخاب کنید یا با شماره تلفن دوستانتان چت جدیدی آغاز نمایید.</p>
-                  <button
-                    onClick={() => setIsSidebarOpen(true)}
-                    className="vyro-btn mt-5 px-5 py-2.5 min-h-[44px] rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold flex items-center gap-2 shadow-lg shadow-indigo-600/25"
-                  >
-                    <Menu className="w-4 h-4" />
-                    مشاهده گفتگوها و پروفایل
+                  <button onClick={() => setIsSidebarOpen(true)} className="vyro-btn mt-5 px-5 py-2.5 min-h-[44px] rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold flex items-center gap-2 shadow-lg shadow-indigo-600/25">
+                    <Menu className="w-4 h-4" />مشاهده گفتگوها و پروفایل
                   </button>
                 </div>
               ) : (
                 <div key={activeChat.id} className="vyro-panel-in flex-1 flex flex-col h-full min-w-0">
                   <header className={`px-2.5 sm:px-4 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 border-b shrink-0 z-20 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                      <button
-                        onClick={() => setIsSidebarOpen(true)}
-                        className={secondaryBtnCls}
-                        title="باز کردن منو"
-                        aria-label="باز کردن منو"
-                      >
-                        <Menu className="w-4 h-4" />
-                      </button>
+                      <button onClick={() => setIsSidebarOpen(true)} className={secondaryBtnCls} title="باز کردن منو"><Menu className="w-4 h-4" /></button>
                       <img
                         src={(activeChat.type === 'group' || isActiveChannel) ? activeChat.avatar : (canViewField(activePartner, 'avatarVisibility') ? activePartner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`)}
                         alt=""
@@ -2138,7 +2092,13 @@
                       <div className="min-w-0 flex-1">
                         <h3 className="font-bold text-sm truncate flex items-center gap-1.5">
                           <span className="truncate">{(activeChat.type === 'group' || isActiveChannel) ? activeChat.name : activePartner?.display_name}</span>
-                          {isActiveOfficial && <VerifiedBadge size="md" isDark={isDark} />}
+                          {(isActiveOfficial || (activeChat.type === 'private' && activePartner?.role === 'admin')) && (
+                            <VerifiedBadge
+                              size="md"
+                              isDark={isDark}
+                              title={isActiveOfficial ? 'کانال رسمی و تأییدشده VYRØ' : 'مدیر رسمی VYRØ'}
+                            />
+                          )}
                         </h3>
                         <p className="text-[11px] opacity-60 truncate">
                           {isActiveOfficial
@@ -2154,36 +2114,30 @@
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => setShowChatSearch(!showChatSearch)}
-                        className={secondaryBtnCls}
-                        title="جست‌وجو در پیام‌ها"
-                        aria-label="جست‌وجو در پیام‌ها"
-                      >
-                        <Search className="w-4 h-4" />
-                      </button>
+                      {activeChat.type === 'private' && activePartner && (
+                        <button
+                          onClick={() => setShowGiftModal({ recipientUser: activePartner, chatId: activeChat.id })}
+                          className={`vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
+                            isDark ? 'border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20' : 'border-amber-200 bg-amber-50 text-amber-600 hover:bg-amber-100'
+                          }`}
+                          title="ارسال گیفت"
+                        >
+                          <Gift className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button onClick={() => setShowChatSearch(!showChatSearch)} className={secondaryBtnCls} title="جست‌وجو در پیام‌ها"><Search className="w-4 h-4" /></button>
                       {!isActiveOfficial && (
                         <button
                           onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }}
                           className={`vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
-                            isDark
-                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
-                              : 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                            isDark ? 'border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20' : 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
                           }`}
                           title="گزارش کاربر"
-                          aria-label="گزارش کاربر"
                         >
                           <Flag className="w-4 h-4" />
                         </button>
                       )}
-                      <button
-                        onClick={() => setShowChatInfo(!showChatInfo)}
-                        className={secondaryBtnCls}
-                        title="اطلاعات گفتگو"
-                        aria-label="اطلاعات گفتگو"
-                      >
-                        <Info className="w-4 h-4" />
-                      </button>
+                      <button onClick={() => setShowChatInfo(!showChatInfo)} className={secondaryBtnCls} title="اطلاعات گفتگو"><Info className="w-4 h-4" /></button>
                     </div>
                   </header>
 
@@ -2197,34 +2151,23 @@
                   {showChatSearch && (
                     <div className={`vyro-pop-in px-4 py-2 border-b flex items-center gap-2 shrink-0 ${isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                       <Search className="w-4 h-4 opacity-50" />
-                      <input
-                        type="text"
-                        value={chatSearchQuery}
-                        onChange={(e) => setChatSearchQuery(e.target.value)}
-                        placeholder="جست‌وجو در این گفتگو..."
-                        className="bg-transparent outline-none text-xs w-full"
-                        autoFocus
-                      />
+                      <input type="text" value={chatSearchQuery} onChange={(e) => setChatSearchQuery(e.target.value)} placeholder="جست‌وجو در این گفتگو..." className="bg-transparent outline-none text-xs w-full" autoFocus />
                       {chatSearchQuery && <button onClick={() => setChatSearchQuery('')} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center"><X className="w-4 h-4 opacity-60" /></button>}
                     </div>
                   )}
 
                   <div className="flex-1 flex min-h-0 relative">
                     <div
-                      onClick={() => {
-                        if (activeActionMsgId) setActiveActionMsgId(null);
-                        if (showEmojiPicker) setShowEmojiPicker(null);
-                      }}
+                      onClick={() => { if (activeActionMsgId) setActiveActionMsgId(null); if (showEmojiPicker) setShowEmojiPicker(null); }}
                       className="vyro-scroll-thin flex-1 overflow-y-auto p-3 sm:p-4 space-y-3"
                       style={{ overflowAnchor: 'none' }}
                     >
                       {activeChatMessages.map(msg => {
                         const isMine = msg.sender_id === currentUser.id;
-                        const canEditDelete = isActiveChannel
-                          ? canManageChannel(activeChat, currentUser)
-                          : isMine;
+                        const canEditDelete = isActiveChannel ? canManageChannel(activeChat, currentUser) : isMine;
                         const sender = usersList.find(u => u.id === msg.sender_id);
-                        const reactionsArray = Object.values(msg.reactions || {});
+                        const normReactions = normalizeReactions(msg.reactions);
+                        const reactionEntries = Object.entries(normReactions).filter(([, list]) => list.length > 0);
                         const isDeleting = deletingMsgIds.has(msg.id);
                         const isRead = msg.read_by?.length > 1;
                         const isPending = msg._status === 'pending';
@@ -2250,19 +2193,20 @@
                               {(activeChat.type === 'group' || isActiveChannel) && !isMine && (
                                 <p className="text-[11px] font-bold text-violet-400 mb-1 flex items-center gap-1">
                                   <span>{isActiveOfficial ? activeChat.name : sender?.display_name}</span>
-                                  {isActiveOfficial && <VerifiedBadge size="sm" isDark={isDark} />}
+                                  {(isActiveOfficial || sender?.role === 'admin') && <VerifiedBadge size="sm" isDark={isDark} />}
                                 </p>
                               )}
                               {msg.reply_to && <div className="vyro-pop-in mb-2 p-2 rounded-xl text-xs bg-black/15 truncate border-r-2 border-white/40">{msg.reply_to.text}</div>}
                               {msg.type === 'text' && <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">{msg.text}</p>}
-                              {msg.type === 'image' && <img src={msg.text} alt="img" className="rounded-xl max-h-64 object-cover transition-transform duration-200 hover:scale-[1.015]" />}
+                              {msg.type === 'gift' && <GiftMessageCard msg={msg} isDark={isDark} isMine={isMine} />}
+                              {msg.type === 'image' && <img src={msg.text} alt="img" className="rounded-xl max-h-64 object-cover" />}
                               {msg.type === 'audio' && <audio controls src={msg.text} className="max-w-full h-10" />}
                               {msg.type === 'file' && (
                                 <a href={msg.text} download={msg.file_name} onClick={(e) => e.stopPropagation()} className="flex items-center gap-2 text-xs underline">
-                                  <FileText className="w-4 h-4" />
-                                  {msg.file_name}
+                                  <FileText className="w-4 h-4" />{msg.file_name}
                                 </a>
                               )}
+
                               <div className="flex items-center justify-between gap-2 mt-1 text-[10px] opacity-75">
                                 <button
                                   type="button"
@@ -2280,30 +2224,46 @@
                                   {msg.is_edited && <span className="vyro-pop-in">ویرایش‌شده</span>}
                                   {isPending && <span className="text-indigo-200">در حال ارسال...</span>}
                                   {isFailed && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setMessagesList(prev => prev.filter(m => m.id !== msg.id));
-                                        sendMessage(msg.type, msg.text, msg.file_name);
-                                      }}
-                                      className="text-rose-200 underline font-bold"
-                                    >
-                                      تلاش مجدد
-                                    </button>
+                                    <button onClick={(e) => { e.stopPropagation(); setMessagesList(prev => prev.filter(m => m.id !== msg.id)); sendMessage(msg.type, msg.text, msg.file_name); }} className="text-rose-200 underline font-bold">تلاش مجدد</button>
                                   )}
                                   <span>{formatTime(msg.created_at)}</span>
                                   {isMine && !isPending && !isFailed && (
-                                    isRead
-                                      ? <CheckCheck className="vyro-receipt-icon w-3.5 h-3.5 text-emerald-300 scale-105" />
-                                      : <Check className="vyro-receipt-icon w-3.5 h-3.5" />
+                                    isRead ? <CheckCheck className="vyro-receipt-icon w-3.5 h-3.5 text-emerald-300 scale-105" /> : <Check className="vyro-receipt-icon w-3.5 h-3.5" />
                                   )}
                                 </div>
                               </div>
-                              {reactionsArray.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1.5">
-                                  {reactionsArray.map((em, i) => <span key={`${em}-${i}`} className="vyro-reaction-in px-1.5 py-0.5 text-xs bg-black/20 rounded-full">{em}</span>)}
+
+                              {/* چیپ‌های واکنش چندکاربره قابل کلیک با شمارنده */}
+                              {reactionEntries.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1.5" onClick={(e) => e.stopPropagation()}>
+                                  {reactionEntries.map(([em, users]) => {
+                                    const iReacted = users.includes(String(currentUser.id));
+                                    return (
+                                      <button
+                                        key={em}
+                                        type="button"
+                                        onClick={() => toggleReaction(msg, em)}
+                                        className={`vyro-reaction-in vyro-btn inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-full border font-semibold ${
+                                          iReacted
+                                            ? isMine
+                                              ? 'bg-white/25 border-white/50 text-white'
+                                              : 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300'
+                                            : isMine
+                                              ? 'bg-black/20 border-white/15 text-white/90 hover:bg-black/30'
+                                              : isDark
+                                                ? 'bg-slate-700/70 border-slate-600/70 text-slate-200 hover:bg-slate-700'
+                                                : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                                        }`}
+                                        title={iReacted ? 'کلیک برای برداشتن واکنش شما' : 'کلیک برای افزودن همین واکنش'}
+                                      >
+                                        <span>{em}</span>
+                                        <span className="text-[10px] leading-none">{toPersianDigits(users.length)}</span>
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               )}
+
                               <div
                                 onClick={(e) => e.stopPropagation()}
                                 className={`${isMenuOpen ? 'flex' : 'hidden'} sm:hidden sm:group-hover:flex vyro-pop-in items-center gap-1 absolute -top-10 ${isMine ? 'left-0' : 'right-0'} px-2 py-1 rounded-xl shadow-lg z-20 ${isDark ? 'bg-slate-800 border border-slate-700' : 'bg-white border border-slate-200'}`}
@@ -2311,9 +2271,9 @@
                                 {canPostInActive && (
                                   <button onClick={() => { setReplyTo(msg); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-indigo-500" title="پاسخ"><Reply className="w-3.5 h-3.5" /></button>
                                 )}
-                                <button onClick={() => setShowEmojiPicker(showEmojiPicker === msg.id ? null : msg.id)} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-violet-400" title="واکنش"><Smile className="w-3.5 h-3.5" /></button>
+                                <button onClick={() => { setShowEmojiPicker(showEmojiPicker === msg.id ? null : msg.id); setCustomEmojiInput(''); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-violet-400" title="واکنش"><Smile className="w-3.5 h-3.5" /></button>
                                 {!isMine && !isActiveOfficial && (
-                                  <button onClick={() => { setEvidenceMessage(msg); setShowReportModal(true); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-rose-500" title="گزارش این پیام به عنوان مدرک"><Flag className="w-3.5 h-3.5" /></button>
+                                  <button onClick={() => { setEvidenceMessage(msg); setShowReportModal(true); setActiveActionMsgId(null); }} className="vyro-btn min-w-[32px] min-h-[32px] flex items-center justify-center hover:text-rose-500" title="گزارش پیام"><Flag className="w-3.5 h-3.5" /></button>
                                 )}
                                 {canEditDelete && (
                                   <>
@@ -2322,14 +2282,40 @@
                                   </>
                                 )}
                               </div>
+
+                              {/* منوی ایموجی‌های متنوع + جایگاه ایموجی سفارشی */}
                               {showEmojiPicker === msg.id && (
                                 <div
                                   onClick={(e) => e.stopPropagation()}
-                                  className={`vyro-pop-in absolute -top-20 ${isMine ? 'left-0' : 'right-0'} flex gap-1 p-1.5 rounded-xl bg-slate-800 border border-slate-700 shadow-xl z-30 max-w-[calc(100vw-2rem)]`}
+                                  className={`vyro-pop-in absolute -top-28 ${isMine ? 'left-0' : 'right-0'} flex flex-col gap-1.5 p-2 rounded-2xl bg-slate-800 border border-slate-700 shadow-2xl z-30 w-max max-w-[calc(100vw-2rem)]`}
                                 >
-                                  {['👍', '❤️', '😂', '😮', '🔥'].map(em => (
-                                    <button key={em} onClick={() => toggleReaction(msg, em)} className="vyro-btn min-w-[34px] min-h-[34px] flex items-center justify-center text-base hover:scale-125">{em}</button>
-                                  ))}
+                                  <div className="flex flex-wrap gap-0.5 max-w-[230px]">
+                                    {REACTION_EMOJIS.map(em => (
+                                      <button key={em} type="button" onClick={() => toggleReaction(msg, em)} className="vyro-btn min-w-[34px] min-h-[34px] flex items-center justify-center text-base rounded-lg hover:bg-slate-700/80 hover:scale-110">{em}</button>
+                                    ))}
+                                  </div>
+                                  <div className="flex items-center gap-1 pt-1 border-t border-slate-700/80">
+                                    <input
+                                      type="text"
+                                      value={customEmojiInput}
+                                      onChange={(e) => setCustomEmojiInput(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && customEmojiInput.trim()) {
+                                          e.preventDefault();
+                                          toggleReaction(msg, customEmojiInput.trim().slice(0, 4));
+                                        }
+                                      }}
+                                      placeholder="ایموجی دلخواه..."
+                                      className="flex-1 min-w-[90px] bg-slate-900 text-white text-xs px-2 py-1 rounded-lg outline-none border border-slate-700"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => customEmojiInput.trim() && toggleReaction(msg, customEmojiInput.trim().slice(0, 4))}
+                                      className="vyro-btn px-2 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold"
+                                    >
+                                      ثبت
+                                    </button>
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -2349,11 +2335,11 @@
                           <img src={(activeChat.type === 'group' || isActiveChannel) ? activeChat.avatar : (canViewField(activePartner, 'avatarVisibility') ? activePartner?.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=?&backgroundColor=475569`)} alt="" className="w-16 h-16 rounded-2xl object-cover mb-2" />
                           <p className="font-bold text-sm inline-flex items-center justify-center gap-1.5">
                             <span>{(activeChat.type === 'group' || isActiveChannel) ? activeChat.name : activePartner?.display_name}</span>
-                            {isActiveOfficial && <VerifiedBadge size="md" isDark={isDark} />}
+                            {(isActiveOfficial || (activeChat.type === 'private' && activePartner?.role === 'admin')) && (
+                              <VerifiedBadge size="md" isDark={isDark} title={isActiveOfficial ? 'کانال رسمی و تأییدشده VYRØ' : 'مدیر رسمی VYRØ'} />
+                            )}
                           </p>
-                          {isActiveOfficial && (
-                            <p className="text-[11px] opacity-60 mt-0.5" dir="ltr">@{activeChat.channel_handle || OFFICIAL_CHANNEL_HANDLE}</p>
-                          )}
+                          {isActiveOfficial && <p className="text-[11px] opacity-60 mt-0.5" dir="ltr">@{activeChat.channel_handle || OFFICIAL_CHANNEL_HANDLE}</p>}
                           {activeChat.type === 'private' && activePartner?.username && <p className="text-[11px] opacity-60" dir="ltr">@{activePartner.username}</p>}
                           <p className="text-xs opacity-60 mt-1">
                             {isActiveChannel
@@ -2362,30 +2348,48 @@
                                 ? `${activeChat.participants?.length || 0} عضو`
                                 : canViewField(activePartner, 'phoneVisibility') ? activePartner?.phone : 'شماره پنهان است'}
                           </p>
-                          {isActiveChannel && activeChat.bio && (
-                            <p className="text-xs opacity-75 mt-2 p-2 rounded-xl bg-slate-500/10 w-full">{activeChat.bio}</p>
-                          )}
-                          {activeChat.type === 'private' && activePartner?.bio && (
-                            <p className="text-xs opacity-75 mt-2 p-2 rounded-xl bg-slate-500/10 w-full">{activePartner.bio}</p>
-                          )}
+                          {isActiveChannel && activeChat.bio && <p className="text-xs opacity-75 mt-2 p-2 rounded-xl bg-slate-500/10 w-full">{activeChat.bio}</p>}
+                          {activeChat.type === 'private' && activePartner?.bio && <p className="text-xs opacity-75 mt-2 p-2 rounded-xl bg-slate-500/10 w-full">{activePartner.bio}</p>}
                         </div>
 
+                        {activeChat.type === 'private' && activePartner && (
+                          <div className="mb-3 space-y-2">
+                            <button
+                              onClick={() => setShowGiftModal({ recipientUser: activePartner, chatId: activeChat.id })}
+                              className="vyro-btn w-full py-2.5 px-3 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold flex items-center justify-center gap-2 hover:bg-amber-500/25 border border-amber-500/30"
+                            >
+                              <Gift className="w-3.5 h-3.5" />
+                              ارسال گیفت به {activePartner.display_name}
+                            </button>
+                            {(() => {
+                              const partnerGifts = giftsList.filter(g => g.recipient_id === activePartner.id);
+                              if (!partnerGifts.length) return null;
+                              return (
+                                <div className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${isDark ? 'bg-slate-800/40 border-slate-700/70' : 'bg-slate-50 border-slate-200'}`}>
+                                  <p className="font-bold opacity-80 flex items-center gap-1"><Sparkles className="w-3 h-3 text-amber-400" />گیفت‌های دریافتی ({toPersianDigits(partnerGifts.length)})</p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {partnerGifts.slice(0, 8).map(gRow => {
+                                      const gd = getGiftById(gRow.gift_id);
+                                      return (
+                                        <span key={gRow.id} title={`${gd.title} از ${gRow.sender_name || 'کاربر'}`} className={`w-8 h-8 rounded-lg bg-gradient-to-br ${gd.gradient} flex items-center justify-center text-base shadow-sm`}>
+                                          {gd.emoji}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+
                         {isActiveOfficial && canManageChannel(activeChat, currentUser) && (
-                          <ChannelSettingsForm
-                            channel={activeChat}
-                            isDark={isDark}
-                            onSave={(updates) => handleUpdateOfficialChannel(activeChat, updates)}
-                            showToast={showToast}
-                          />
+                          <ChannelSettingsForm channel={activeChat} isDark={isDark} onSave={(updates) => handleUpdateOfficialChannel(activeChat, updates)} showToast={showToast} />
                         )}
 
                         {!isActiveOfficial && (
-                          <button
-                            onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }}
-                            className="vyro-btn w-full py-2.5 px-3 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center justify-center gap-2 hover:bg-rose-500/20"
-                          >
-                            <Flag className="w-3.5 h-3.5" />
-                            گزارش کاربر
+                          <button onClick={() => { setEvidenceMessage(null); setShowReportModal(true); }} className="vyro-btn w-full py-2.5 px-3 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center justify-center gap-2 hover:bg-rose-500/20">
+                            <Flag className="w-3.5 h-3.5" />گزارش کاربر
                           </button>
                         )}
                       </div>
@@ -2401,13 +2405,14 @@
 
                   {canPostInActive ? (
                     <footer className={`p-2.5 sm:p-3 pb-[calc(0.625rem+env(safe-area-inset-bottom))] border-t shrink-0 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                      <div className="flex items-center gap-1.5 sm:gap-2">
+                      <div className="flex items-end gap-1.5 sm:gap-2">
                         <input type="file" ref={imageInputRef} accept="image/*" className="hidden" onChange={(e) => handleFileUpload(e, 'image')} />
                         <input type="file" ref={fileInputRef} className="hidden" onChange={(e) => handleFileUpload(e, 'file')} />
                         <button onClick={() => fileInputRef.current?.click()} disabled={isMuted || isSending} className="vyro-btn min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-500/10 disabled:opacity-35" title="ارسال فایل"><Paperclip className="w-4 h-4 opacity-80" /></button>
                         <button onClick={() => imageInputRef.current?.click()} disabled={isMuted || isSending} className="vyro-btn min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-500/10 disabled:opacity-35" title="ارسال تصویر"><ImageIcon className="w-4 h-4 opacity-80" /></button>
-                        <input
-                          type="text"
+                        <textarea
+                          ref={textareaRef}
+                          rows={1}
                           disabled={isMuted}
                           value={messageText}
                           onChange={(e) => setMessageText(e.target.value)}
@@ -2417,16 +2422,12 @@
                               if (!isSendingRef.current) sendMessage('text', messageText);
                             }
                           }}
-                          placeholder={isMuted ? 'ارسال پیام موقتاً محدود شده است...' : isActiveOfficial ? 'ارسال اطلاعیه در کانال رسمی...' : 'پیام خود را بنویسید...'}
-                          className={`flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl text-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/35 disabled:opacity-50 ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-900'}`}
+                          placeholder={isMuted ? 'ارسال پیام موقتاً محدود شده است...' : isActiveOfficial ? 'ارسال اطلاعیه در کانال رسمی...' : 'پیام خود را بنویسید... (Shift+Enter خط جدید)'}
+                          style={{ maxHeight: '128px' }}
+                          className={`vyro-scroll-thin flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl text-sm outline-none resize-none leading-relaxed transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/35 disabled:opacity-50 overflow-y-auto ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-900'}`}
                         />
                         {messageText.trim() ? (
-                          <button
-                            onClick={() => sendMessage('text', messageText)}
-                            disabled={isMuted || isSending}
-                            className="vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-violet-600 text-white shadow-md shadow-indigo-600/30 disabled:opacity-40 shrink-0"
-                            title="ارسال پیام"
-                          >
+                          <button onClick={() => sendMessage('text', messageText)} disabled={isMuted || isSending} className="vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-violet-600 text-white shadow-md shadow-indigo-600/30 disabled:opacity-40 shrink-0" title="ارسال پیام">
                             {isSending ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5 -scale-x-100" />}
                           </button>
                         ) : (
@@ -2449,22 +2450,19 @@
             </main>
           )}
 
-          {showAddFriendModal && (
-            <Modal title="افزودن دوست جدید" onClose={() => setShowAddFriendModal(false)} isDark={isDark}>
-              <AddFriendForm onAdd={handleAddFriend} isDark={isDark} />
-            </Modal>
-          )}
-          {showNewGroupModal && (
-            <Modal title="ایجاد گروه جدید" onClose={() => setShowNewGroupModal(false)} isDark={isDark}>
-              <NewGroupForm onCreate={handleCreateGroup} isDark={isDark} />
-            </Modal>
-          )}
-          {showReportModal && (
-            <Modal title="گزارش تخلف کاربر / گفتگو" onClose={() => { setShowReportModal(false); setEvidenceMessage(null); }} isDark={isDark}>
-              <ReportForm
-                evidenceMessage={evidenceMessage}
-                onSubmit={handleSubmitReport}
+          {showAddFriendModal && <Modal title="افزودن دوست جدید" onClose={() => setShowAddFriendModal(false)} isDark={isDark}><AddFriendForm onAdd={handleAddFriend} isDark={isDark} /></Modal>}
+          {showNewGroupModal && <Modal title="ایجاد گروه جدید" onClose={() => setShowNewGroupModal(false)} isDark={isDark}><NewGroupForm onCreate={handleCreateGroup} isDark={isDark} /></Modal>}
+          {showReportModal && <Modal title="گزارش تخلف کاربر / گفتگو" onClose={() => { setShowReportModal(false); setEvidenceMessage(null); }} isDark={isDark}><ReportForm evidenceMessage={evidenceMessage} onSubmit={handleSubmitReport} isDark={isDark} /></Modal>}
+          {showGiftModal && (
+            <Modal title="ارسال گیفت" onClose={() => setShowGiftModal(null)} isDark={isDark}>
+              <GiftSendModal
+                currentUser={currentUser}
+                recipientUser={showGiftModal.recipientUser}
+                usersList={usersList}
+                myGifts={myReceivedGifts}
+                chatId={showGiftModal.chatId}
                 isDark={isDark}
+                onSend={handleSendGift}
               />
             </Modal>
           )}
@@ -2472,12 +2470,7 @@
             <Modal title={confirmDialog.title} onClose={() => setConfirmDialog(null)} isDark={isDark}>
               <p className="text-sm opacity-80 mb-5">{confirmDialog.message}</p>
               <div className="flex gap-2">
-                <button
-                  onClick={() => { confirmDialog.onConfirm(); setConfirmDialog(null); }}
-                  className={`vyro-btn flex-1 py-2.5 rounded-xl text-white text-sm font-bold ${confirmDialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}
-                >
-                  تأیید
-                </button>
+                <button onClick={() => { confirmDialog.onConfirm(); setConfirmDialog(null); }} className={`vyro-btn flex-1 py-2.5 rounded-xl text-white text-sm font-bold ${confirmDialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}>تأیید</button>
                 <button onClick={() => setConfirmDialog(null)} className="vyro-btn flex-1 py-2.5 rounded-xl bg-slate-500/20 text-sm font-bold">انصراف</button>
               </div>
             </Modal>
@@ -2486,7 +2479,105 @@
       );
     }
 
-    // فرم ویرایش نام، آواتار و بیوگرافی کانال رسمی در پنل اطلاعات گفتگو (فقط مدیر)
+    // مودال ارسال گیفت (مدیر: نامحدود از کاتالوگ | کاربر عادی: از موجودی دریافتی خودش)
+    function GiftSendModal({ currentUser, recipientUser, usersList, myGifts, chatId, isDark, onSend }) {
+      const isAdmin = currentUser?.role === 'admin';
+      const [selectedRecipientId, setSelectedRecipientId] = useState(recipientUser?.id || '');
+      const [selectedGiftId, setSelectedGiftId] = useState(isAdmin ? GIFT_CATALOG[0].id : (myGifts[0]?.gift_id || ''));
+      const [selectedRowId, setSelectedRowId] = useState(isAdmin ? null : (myGifts[0]?.id || null));
+      const [note, setNote] = useState('');
+
+      const possibleRecipients = useMemo(() =>
+        usersList.filter(u => u.id !== currentUser?.id),
+        [usersList, currentUser]
+      );
+
+      const handleSubmit = () => {
+        const target = recipientUser || possibleRecipients.find(u => u.id === selectedRecipientId);
+        if (!target) return;
+        if (!selectedGiftId) return;
+        onSend({
+          recipientUser: target,
+          giftId: selectedGiftId,
+          note,
+          sourceGiftRowId: isAdmin ? null : selectedRowId,
+          chatId
+        });
+      };
+
+      return (
+        <div className="space-y-3 text-xs">
+          {isAdmin && (
+            <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              موجودی گیفت مدیر: نامحدود ∞
+            </div>
+          )}
+
+          {!recipientUser && (
+            <div className="space-y-1">
+              <label className="opacity-70">انتخاب گیرنده:</label>
+              <select value={selectedRecipientId} onChange={e => setSelectedRecipientId(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                <option value="">یک کاربر انتخاب کنید...</option>
+                {possibleRecipients.map(u => <option key={u.id} value={u.id}>{u.display_name} ({u.phone})</option>)}
+              </select>
+            </div>
+          )}
+
+          {isAdmin ? (
+            <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto vyro-scroll-thin p-0.5">
+              {GIFT_CATALOG.map(g => {
+                const active = selectedGiftId === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setSelectedGiftId(g.id)}
+                    className={`p-2.5 rounded-2xl border text-center transition-all ${active ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50' : isDark ? 'border-slate-700 bg-slate-800/60 hover:bg-slate-800' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}`}
+                  >
+                    <div className={`w-10 h-10 mx-auto rounded-xl bg-gradient-to-br ${g.gradient} flex items-center justify-center text-xl mb-1`}>{g.emoji}</div>
+                    <p className="font-bold text-[11px] truncate">{g.title}</p>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            myGifts.length === 0 ? (
+              <p className="text-center py-6 opacity-70">در حال حاضر گیفتی در موجودی شما نیست. وقتی از دوستان یا مدیر گیفت دریافت کنید می‌توانید آن را اینجا هدیه دهید.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto vyro-scroll-thin p-0.5">
+                {myGifts.map(row => {
+                  const g = getGiftById(row.gift_id);
+                  const active = selectedRowId === row.id;
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => { setSelectedRowId(row.id); setSelectedGiftId(row.gift_id); }}
+                      className={`p-2.5 rounded-2xl border text-center transition-all ${active ? 'border-indigo-400 bg-indigo-500/15 ring-1 ring-indigo-400/50' : isDark ? 'border-slate-700 bg-slate-800/60 hover:bg-slate-800' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}`}
+                    >
+                      <div className={`w-10 h-10 mx-auto rounded-xl bg-gradient-to-br ${g.gradient} flex items-center justify-center text-xl mb-1`}>{g.emoji}</div>
+                      <p className="font-bold text-[11px] truncate">{g.title}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          )}
+
+          <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} placeholder="پیام همراه گیفت (اختیاری)..." className={`w-full px-3 py-2 rounded-xl outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
+          <button
+            type="button"
+            disabled={(!recipientUser && !selectedRecipientId) || !selectedGiftId}
+            onClick={handleSubmit}
+            className="vyro-btn min-h-[42px] w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-sm font-black disabled:opacity-40"
+          >
+            ارسال گیفت 🎁
+          </button>
+        </div>
+      );
+    }
+
     function ChannelSettingsForm({ channel, isDark, onSave, showToast }) {
       const [name, setName] = useState(channel.name || OFFICIAL_CHANNEL_DEFAULT_NAME);
       const [bio, setBio] = useState(channel.bio || '');
@@ -2514,46 +2605,30 @@
 
       return (
         <div className={`p-3 rounded-2xl border space-y-2.5 text-xs ${isDark ? 'bg-slate-800/40 border-slate-700/70' : 'bg-slate-50 border-slate-200'}`}>
-          <p className="font-bold text-sky-400 flex items-center gap-1.5">
-            <Settings className="w-3.5 h-3.5" />
-            تنظیمات مدیر کانال
-          </p>
+          <p className="font-bold text-sky-400 flex items-center gap-1.5"><Settings className="w-3.5 h-3.5" />تنظیمات مدیر کانال</p>
           <input type="file" ref={avatarRef} accept="image/*" className="hidden" onChange={handleAvatarPick} />
           <div className="flex items-center gap-2">
             <img src={avatar} alt="" className="w-10 h-10 rounded-xl object-cover shrink-0" />
-            <button onClick={() => avatarRef.current?.click()} className="vyro-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 text-sky-400 font-bold flex items-center gap-1">
-              <Upload className="w-3 h-3" />تغییر آواتار
-            </button>
+            <button onClick={() => avatarRef.current?.click()} className="vyro-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 text-sky-400 font-bold flex items-center gap-1"><Upload className="w-3 h-3" />تغییر آواتار</button>
           </div>
           <input value={name} onChange={e => setName(e.target.value)} placeholder="نام کانال" className={inputCls} />
           <textarea value={bio} onChange={e => setBio(e.target.value)} rows={2} placeholder="بیوگرافی کانال..." className={inputCls} />
-          <button
-            onClick={() => onSave({ name, bio, avatar })}
-            className="vyro-btn w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold"
-          >
-            ذخیره تغییرات کانال
-          </button>
+          <button onClick={() => onSave({ name, bio, avatar })} className="vyro-btn w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold">ذخیره تغییرات کانال</button>
         </div>
       );
     }
 
-    // ==========================================
-    // ۴. پنل مدیریت پیشرفته (داشبورد کامل)
-    // ==========================================
     function AdminDashboard({
       currentUser, usersList, chatsList, reportsList, recoveryList,
-      warningsList, myWarnings, myReports, onMarkWarningRead, auditLogs, isDark, showToast, askConfirm, logAudit, onUpdated, onBack,
-      onCreateOfficialChannel, onOpenChat
+      warningsList, giftsList = [], myWarnings, myReports, onMarkWarningRead, auditLogs, isDark, showToast, askConfirm, logAudit, onUpdated, onBack,
+      onCreateOfficialChannel, onOpenChat, onOpenGiftModal
     }) {
       const [section, setSection] = useState('reports');
       const [selectedReport, setSelectedReport] = useState(null);
       const [selectedUser, setSelectedUser] = useState(null);
-      const [selectedGroup, setSelectedGroup] = useState(null);
-
       const [userSearch, setUserSearch] = useState('');
       const [userFilter, setUserFilter] = useState('all');
       const [groupSearch, setGroupSearch] = useState('');
-
       const [punishReason, setPunishReason] = useState('');
       const [customHours, setCustomHours] = useState('');
       const [warnTitle, setWarnTitle] = useState('');
@@ -2565,11 +2640,7 @@
       const filteredUsers = useMemo(() => {
         return usersList.filter(u => {
           const q = userSearch.trim().toLowerCase();
-          const matchSearch = !q ||
-            u.display_name?.toLowerCase().includes(q) ||
-            u.phone?.includes(q) ||
-            u.username?.toLowerCase().includes(q) ||
-            String(u.id).toLowerCase().includes(q);
+          const matchSearch = !q || u.display_name?.toLowerCase().includes(q) || u.phone?.includes(q) || u.username?.toLowerCase().includes(q) || String(u.id).toLowerCase().includes(q);
           if (!matchSearch) return false;
           if (userFilter === 'banned') return u.is_banned;
           if (userFilter === 'muted') return u.muted_until && Number(u.muted_until) > Date.now();
@@ -2590,19 +2661,14 @@
         const isPerm = durationMs === null;
         const doBan = async () => {
           const banUntil = isPerm ? null : Date.now() + durationMs;
-          await supabase.from('vyro_users').update({
-            is_banned: true, ban_until: banUntil, ban_reason: reason.trim()
-          }).eq('id', targetUser.id);
+          await supabase.from('vyro_users').update({ is_banned: true, ban_until: banUntil, ban_reason: reason.trim() }).eq('id', targetUser.id);
           await logAudit(isPerm ? 'مسدودسازی دائمی' : 'مسدودسازی موقت', 'user', targetUser.id, reason.trim(), { ban_until: banUntil });
           showToast(`کاربر ${targetUser.display_name} مسدود شد.`);
           setPunishReason('');
           onUpdated();
         };
-        if (isPerm) {
-          askConfirm('تأیید مسدودسازی دائمی', `آیا از مسدودسازی دائمی حساب «${targetUser.display_name}» مطمئن هستید؟`, doBan, true);
-        } else {
-          await doBan();
-        }
+        if (isPerm) askConfirm('تأیید مسدودسازی دائمی', `آیا از مسدودسازی دائمی حساب «${targetUser.display_name}» مطمئن هستید؟`, doBan, true);
+        else await doBan();
       };
 
       const applyMute = async (targetUser, durationMs, reason) => {
@@ -2616,10 +2682,7 @@
       };
 
       const liftRestrictions = async (targetUser) => {
-        await supabase.from('vyro_users').update({
-          is_banned: false, ban_until: null, ban_reason: null,
-          muted_until: null, mute_reason: null
-        }).eq('id', targetUser.id);
+        await supabase.from('vyro_users').update({ is_banned: false, ban_until: null, ban_reason: null, muted_until: null, mute_reason: null }).eq('id', targetUser.id);
         await logAudit('لغو محدودیت/مسدودسازی', 'user', targetUser.id, 'لغو توسط مدیر');
         showToast('محدودیت‌های حساب لغو شد.');
         onUpdated();
@@ -2664,7 +2727,7 @@
             <button onClick={onUpdated} className="vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-700/60 hover:bg-slate-500/10 shrink-0" title="بروزرسانی"><RefreshCw className="vyro-icon-spin w-4 h-4" /></button>
           </header>
 
-          <div className={`vyro-scroll-thin px-3 sm:px-4 py-2 border-b flex gap-2 overflow-x-auto shrink-0 ${isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`} style={{ WebkitOverflowScrolling: 'touch' }}>
+          <div className={`vyro-scroll-thin px-3 sm:px-4 py-2 border-b flex gap-2 overflow-x-auto shrink-0 ${isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
             {[
               { id: 'reports', label: `گزارش تخلفات (${reportsList.filter(r => r.status === 'new').length})`, icon: Flag },
               { id: 'users', label: `مدیریت کاربران (${usersList.length})`, icon: Users },
@@ -2676,11 +2739,10 @@
             ].map(t => (
               <button
                 key={t.id}
-                onClick={() => { setSection(t.id); setSelectedReport(null); setSelectedUser(null); setSelectedGroup(null); }}
+                onClick={() => { setSection(t.id); setSelectedReport(null); setSelectedUser(null); }}
                 className={`vyro-btn min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${section === t.id ? 'bg-indigo-600 text-white shadow-sm' : isDark ? 'bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}
               >
-                <t.icon className="w-3.5 h-3.5" />
-                {t.label}
+                <t.icon className="w-3.5 h-3.5" />{t.label}
               </button>
             ))}
           </div>
@@ -2689,70 +2751,34 @@
             {section === 'groups' && (
               <div className={`${cardCls} p-4 flex flex-wrap items-center justify-between gap-3`}>
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
-                    <Megaphone className="w-5 h-5" />
-                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0"><Megaphone className="w-5 h-5" /></div>
                   <div className="min-w-0">
-                    <p className="font-bold text-sm flex items-center gap-1.5">
-                      <span>{officialChannel ? officialChannel.name : OFFICIAL_CHANNEL_DEFAULT_NAME}</span>
-                      <VerifiedBadge size="sm" isDark={isDark} />
-                    </p>
-                    <p className="text-xs opacity-60 truncate">
-                      {officialChannel
-                        ? `کانال رسمی فعال است • ${officialChannel.participants?.length || usersList.length} عضو`
-                        : 'کانال رسمی هنوز در دیتابیس ساخته نشده است.'}
-                    </p>
+                    <p className="font-bold text-sm flex items-center gap-1.5"><span>{officialChannel ? officialChannel.name : OFFICIAL_CHANNEL_DEFAULT_NAME}</span><VerifiedBadge size="sm" isDark={isDark} /></p>
+                    <p className="text-xs opacity-60 truncate">{officialChannel ? `کانال رسمی فعال است • ${officialChannel.participants?.length || usersList.length} عضو` : 'کانال رسمی هنوز در دیتابیس ساخته نشده است.'}</p>
                   </div>
                 </div>
                 {officialChannel ? (
-                  <button
-                    onClick={() => onOpenChat?.(officialChannel.id)}
-                    className="vyro-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
-                  >
-                    ورود به کانال رسمی
-                  </button>
+                  <button onClick={() => onOpenChat?.(officialChannel.id)} className="vyro-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">ورود به کانال رسمی</button>
                 ) : (
-                  <button
-                    onClick={onCreateOfficialChannel}
-                    className="vyro-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    ایجاد کانال رسمی
-                  </button>
+                  <button onClick={onCreateOfficialChannel} className="vyro-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" />ایجاد کانال رسمی</button>
                 )}
               </div>
             )}
 
             {section === 'reports' && !selectedReport && (
               <div key="reports-list" className="vyro-panel-in grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {reportsList.length === 0 ? (
-                  <p className="text-sm opacity-60 p-4">هیچ گزارش تخلفی ثبت نشده است.</p>
-                ) : reportsList.map(r => {
+                {reportsList.length === 0 ? <p className="text-sm opacity-60 p-4">هیچ گزارش تخلفی ثبت نشده است.</p> : reportsList.map(r => {
                   const reported = usersList.find(u => u.id === r.reported_user_id);
                   const reporter = usersList.find(u => u.id === r.reporter_id);
-                  const relatedCount = r.reported_user_id ? reportsList.filter(x => x.reported_user_id === r.reported_user_id).length : 1;
                   return (
                     <div key={r.id} onClick={() => setSelectedReport(r)} className={`${cardCls} p-4 cursor-pointer hover:border-indigo-500 space-y-2`}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm text-rose-400">{r.reason}</span>
-                        <StatusBadge status={r.status} />
-                      </div>
+                      <div className="flex items-center justify-between"><span className="font-bold text-sm text-rose-400">{r.reason}</span><StatusBadge status={r.status} /></div>
                       <div className="flex items-center gap-2 text-xs">
                         <img src={reported?.avatar || 'https://api.dicebear.com/7.x/initials/svg?seed=G'} alt="" className="w-7 h-7 rounded-lg object-cover" />
-                        <span>گزارش‌شده: <b>{reported?.display_name || 'گروه'}</b> ({relatedCount} گزارش)</span>
+                        <span>گزارش‌شده: <b>{reported?.display_name || 'گروه'}</b></span>
                       </div>
                       <p className="text-xs opacity-60">گزارش‌دهنده: {reporter?.display_name || r.reporter_id} • {formatDateTime(r.created_at)}</p>
-                      {r.evidence_text && (
-                        <div className="p-2 rounded-xl bg-slate-500/10">
-                          <EvidencePreview
-                            type={r.evidence_type}
-                            content={r.evidence_text}
-                            fileName={r.evidence_file_name}
-                            isDark={isDark}
-                            compact
-                          />
-                        </div>
-                      )}
+                      {r.evidence_text && <div className="p-2 rounded-xl bg-slate-500/10"><EvidencePreview type={r.evidence_type} content={r.evidence_text} fileName={r.evidence_file_name} isDark={isDark} compact /></div>}
                     </div>
                   );
                 })}
@@ -2765,30 +2791,16 @@
               return (
                 <div className={`${cardCls} vyro-panel-in p-5 space-y-5 max-w-3xl`}>
                   <button onClick={() => setSelectedReport(null)} className="vyro-btn text-xs text-indigo-400 flex items-center gap-1 font-bold"><ChevronRight className="w-4 h-4" />بازگشت به فهرست گزارش‌ها</button>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-lg font-black">{selectedReport.reason}</h3>
-                    <StatusBadge status={selectedReport.status} />
-                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-black">{selectedReport.reason}</h3><StatusBadge status={selectedReport.status} /></div>
                   <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                    <div className={`p-3 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                      <p className="opacity-60 mb-1">فرد گزارش‌شده:</p>
-                      <p className="font-bold">{reported?.display_name || 'گروه'} ({reported?.phone || selectedReport.chat_id})</p>
-                    </div>
-                    <div className={`p-3 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                      <p className="opacity-60 mb-1">گزارش‌دهنده:</p>
-                      <p className="font-bold">{reporter?.display_name || selectedReport.reporter_id}</p>
-                    </div>
+                    <div className={`p-3 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}><p className="opacity-60 mb-1">فرد گزارش‌شده:</p><p className="font-bold">{reported?.display_name || 'گروه'} ({reported?.phone || selectedReport.chat_id})</p></div>
+                    <div className={`p-3 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}><p className="opacity-60 mb-1">گزارش‌دهنده:</p><p className="font-bold">{reporter?.display_name || selectedReport.reporter_id}</p></div>
                   </div>
                   {selectedReport.description && <p className="text-sm">{selectedReport.description}</p>}
                   {selectedReport.evidence_text && (
                     <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-sm">
                       <p className="text-xs text-rose-400 font-bold mb-1.5">پیام انتخاب‌شده به عنوان مدرک:</p>
-                      <EvidencePreview
-                        type={selectedReport.evidence_type}
-                        content={selectedReport.evidence_text}
-                        fileName={selectedReport.evidence_file_name}
-                        isDark={isDark}
-                      />
+                      <EvidencePreview type={selectedReport.evidence_type} content={selectedReport.evidence_text} fileName={selectedReport.evidence_file_name} isDark={isDark} />
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2">
@@ -2802,9 +2814,7 @@
                       <input value={punishReason} onChange={e => setPunishReason(e.target.value)} placeholder="دلیل مجازات / اخطار (الزامی)" className={`w-full px-3 py-2 rounded-xl text-xs outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
                       <div className="flex flex-wrap gap-1.5">
                         {BAN_DURATIONS.map(d => (
-                          <button key={d.label} onClick={() => applyBan(reported, d.ms, punishReason || selectedReport.reason)} className="vyro-btn px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 text-[11px] font-bold hover:bg-rose-500/25">
-                            مسدود {d.label}
-                          </button>
+                          <button key={d.label} onClick={() => applyBan(reported, d.ms, punishReason || selectedReport.reason)} className="vyro-btn px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 text-[11px] font-bold hover:bg-rose-500/25">مسدود {d.label}</button>
                         ))}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -2824,24 +2834,24 @@
                 <div className="flex flex-wrap gap-2">
                   <input value={userSearch} onChange={e => setUserSearch(e.target.value)} placeholder="جست‌وجو با شماره، نام، نام کاربری یا شناسه..." className={`flex-1 min-w-[200px] px-3 py-2 rounded-xl text-xs outline-none ${isDark ? 'bg-slate-900 border border-slate-800' : 'bg-white border border-slate-200'}`} />
                   <select value={userFilter} onChange={e => setUserFilter(e.target.value)} className={`px-3 py-2 rounded-xl text-xs outline-none ${isDark ? 'bg-slate-900 border border-slate-800' : 'bg-white border border-slate-200'}`}>
-                    <option value="all">همه کاربران</option>
-                    <option value="active">فعال</option>
-                    <option value="banned">مسدودشده</option>
-                    <option value="muted">محدود در پیام</option>
-                    <option value="online">آنلاین</option>
+                    <option value="all">همه کاربران</option><option value="active">فعال</option><option value="banned">مسدودشده</option><option value="muted">محدود در پیام</option><option value="online">آنلاین</option>
                   </select>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {filteredUsers.map(u => {
                     const groupCount = groups.filter(g => g.participants?.includes(u.id)).length;
                     const warnCount = warningsList.filter(w => w.user_id === u.id).length;
+                    const giftCount = giftsList.filter(g => g.recipient_id === u.id).length;
                     return (
                       <div key={u.id} onClick={() => setSelectedUser(u)} className={`${cardCls} p-4 cursor-pointer hover:border-indigo-500 flex items-center gap-3`}>
                         <img src={u.avatar} alt="" className="w-12 h-12 rounded-2xl object-cover shrink-0" />
                         <div className="min-w-0 flex-1 text-xs space-y-0.5">
-                          <p className="font-bold text-sm truncate">{u.display_name} {u.role === 'admin' && <span className="text-violet-400 text-[10px]">(مدیر)</span>}</p>
+                          <p className="font-bold text-sm truncate flex items-center gap-1">
+                            <span className="truncate">{u.display_name}</span>
+                            {u.role === 'admin' && <VerifiedBadge size="sm" isDark={isDark} title="مدیر رسمی VYRØ" />}
+                          </p>
                           <p className="opacity-60">{u.phone} {u.username ? `• @${u.username}` : ''}</p>
-                          <p className="opacity-60">{groupCount} گروه • {warnCount} اخطار</p>
+                          <p className="opacity-60">{groupCount} گروه • {warnCount} اخطار • {giftCount} گیفت</p>
                           <div className="flex gap-1 pt-1">
                             {u.is_banned && <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[10px] font-bold">مسدود</span>}
                             {u.muted_until && Number(u.muted_until) > Date.now() && <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 text-[10px] font-bold">محدود</span>}
@@ -2858,12 +2868,24 @@
             {section === 'users' && selectedUser && (
               <div className={`${cardCls} vyro-panel-in p-5 space-y-5 max-w-3xl`}>
                 <button onClick={() => setSelectedUser(null)} className="vyro-btn text-xs text-indigo-400 flex items-center gap-1 font-bold"><ChevronRight className="w-4 h-4" />بازگشت به لیست کاربران</button>
-                <div className="flex items-center gap-4">
-                  <img src={selectedUser.avatar} alt="" className="w-16 h-16 rounded-2xl object-cover" />
-                  <div>
-                    <h3 className="text-lg font-black">{selectedUser.display_name}</h3>
-                    <p className="text-xs opacity-60">{selectedUser.phone} • عضویت: {formatDateTime(selectedUser.created_at)}</p>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <img src={selectedUser.avatar} alt="" className="w-16 h-16 rounded-2xl object-cover" />
+                    <div>
+                      <h3 className="text-lg font-black flex items-center gap-1.5">
+                        <span>{selectedUser.display_name}</span>
+                        {selectedUser.role === 'admin' && <VerifiedBadge size="md" isDark={isDark} title="مدیر رسمی VYRØ" />}
+                      </h3>
+                      <p className="text-xs opacity-60">{selectedUser.phone} • عضویت: {formatDateTime(selectedUser.created_at)}</p>
+                    </div>
                   </div>
+                  <button
+                    onClick={() => onOpenGiftModal?.(selectedUser)}
+                    className="vyro-btn px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-md"
+                  >
+                    <Gift className="w-4 h-4" />
+                    اهدای گیفت (موجودی نامحدود)
+                  </button>
                 </div>
                 <div className="space-y-3 pt-3 border-t border-inherit">
                   <h4 className="font-bold text-sm">ارسال اخطار جدید</h4>
@@ -2885,9 +2907,7 @@
                   <h4 className="font-bold text-sm">سابقه اخطارها ({warningsList.filter(w => w.user_id === selectedUser.id).length})</h4>
                   {warningsList.filter(w => w.user_id === selectedUser.id).map(w => (
                     <div key={w.id} className={`p-2.5 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                      <p className="font-bold text-violet-400">{w.title}</p>
-                      <p className="opacity-80">{w.message}</p>
-                      <p className="opacity-50 mt-1">توسط {w.admin_name} • {formatDateTime(w.created_at)}</p>
+                      <p className="font-bold text-violet-400">{w.title}</p><p className="opacity-80">{w.message}</p><p className="opacity-50 mt-1">توسط {w.admin_name} • {formatDateTime(w.created_at)}</p>
                     </div>
                   ))}
                 </div>
@@ -2903,39 +2923,13 @@
                     const gReports = reportsList.filter(r => r.chat_id === g.id).length;
                     return (
                       <div key={g.id} className={`${cardCls} p-4 space-y-2 text-xs`}>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <img src={g.avatar} alt="" className="w-10 h-10 rounded-xl object-cover" />
-                            <div>
-                              <p className="font-bold text-sm">{g.name}</p>
-                              <p className="opacity-60">سازنده: {creator?.display_name || 'نامشخص'} • {g.participants?.length || 0} عضو • {gReports} گزارش</p>
-                            </div>
-                          </div>
+                        <div className="flex items-center gap-3">
+                          <img src={g.avatar} alt="" className="w-10 h-10 rounded-xl object-cover" />
+                          <div><p className="font-bold text-sm">{g.name}</p><p className="opacity-60">سازنده: {creator?.display_name || 'نامشخص'} • {g.participants?.length || 0} عضو • {gReports} گزارش</p></div>
                         </div>
                         <div className="flex gap-2 pt-2">
-                          <button
-                            onClick={async () => {
-                              const nextStatus = g.status === 'restricted' ? 'active' : 'restricted';
-                              await supabase.from('vyro_chats').update({ status: nextStatus }).eq('id', g.id);
-                              await logAudit(nextStatus === 'restricted' ? 'محدودسازی گروه' : 'رفع محدودیت گروه', 'group', g.id);
-                              showToast(nextStatus === 'restricted' ? 'گروه محدود شد.' : 'محدودیت گروه برداشته شد.');
-                              onUpdated();
-                            }}
-                            className="vyro-btn px-3 py-1.5 rounded-lg bg-violet-500/20 text-violet-300 font-bold"
-                          >
-                            {g.status === 'restricted' ? 'رفع محدودیت' : 'محدود کردن'}
-                          </button>
-                          <button
-                            onClick={() => askConfirm('حذف گروه', `آیا از حذف کامل گروه «${g.name}» مطمئن هستید؟`, async () => {
-                              await supabase.from('vyro_chats').delete().eq('id', g.id);
-                              await logAudit('حذف گروه', 'group', g.id, g.name);
-                              showToast('گروه حذف شد.');
-                              onUpdated();
-                            }, true)}
-                            className="vyro-btn px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 font-bold flex items-center gap-1"
-                          >
-                            <Trash className="w-3.5 h-3.5" />حذف گروه
-                          </button>
+                          <button onClick={async () => { const nextStatus = g.status === 'restricted' ? 'active' : 'restricted'; await supabase.from('vyro_chats').update({ status: nextStatus }).eq('id', g.id); await logAudit(nextStatus === 'restricted' ? 'محدودسازی گروه' : 'رفع محدودیت گروه', 'group', g.id); showToast(nextStatus === 'restricted' ? 'گروه محدود شد.' : 'محدودیت گروه برداشته شد.'); onUpdated(); }} className="vyro-btn px-3 py-1.5 rounded-lg bg-violet-500/20 text-violet-300 font-bold">{g.status === 'restricted' ? 'رفع محدودیت' : 'محدود کردن'}</button>
+                          <button onClick={() => askConfirm('حذف گروه', `آیا از حذف کامل گروه «${g.name}» مطمئن هستید؟`, async () => { await supabase.from('vyro_chats').delete().eq('id', g.id); await logAudit('حذف گروه', 'group', g.id, g.name); showToast('گروه حذف شد.'); onUpdated(); }, true)} className="vyro-btn px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 font-bold flex items-center gap-1"><Trash className="w-3.5 h-3.5" />حذف گروه</button>
                         </div>
                       </div>
                     );
@@ -2948,20 +2942,8 @@
               <div key="recovery-list" className="vyro-panel-in space-y-2">
                 {recoveryList.map(r => (
                   <div key={r.id} className={`${cardCls} p-4 text-xs flex items-center justify-between`}>
-                    <div>
-                      <p className="font-bold">{r.phone}</p>
-                      <p className="opacity-70">{r.note}</p>
-                    </div>
-                    {r.status === 'pending' && (
-                      <button
-                        onClick={async () => {
-                          await supabase.from('vyro_recovery').update({ status: 'resolved' }).eq('id', r.id);
-                          showToast('درخواست بررسی شد.');
-                          onUpdated();
-                        }}
-                        className="vyro-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold"
-                      >تأیید و بستن</button>
-                    )}
+                    <div><p className="font-bold">{r.phone}</p><p className="opacity-70">{r.note}</p></div>
+                    {r.status === 'pending' && <button onClick={async () => { await supabase.from('vyro_recovery').update({ status: 'resolved' }).eq('id', r.id); showToast('درخواست بررسی شد.'); onUpdated(); }} className="vyro-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">تأیید و بستن</button>}
                   </div>
                 ))}
               </div>
@@ -2969,40 +2951,24 @@
 
             {section === 'logs' && (
               <div key="logs-list" className="vyro-panel-in space-y-2">
-                {auditLogs.length === 0 ? (
-                  <p className="text-xs opacity-60">هنوز اقدام مدیریتی ثبت نشده است.</p>
-                ) : auditLogs.map(log => (
-                  <div key={log.id} className={`${cardCls} p-3 text-xs flex items-center justify-between`}>
-                    <div>
-                      <p className="font-bold text-indigo-400">{log.action} <span className="opacity-60 font-normal">({log.target_type}: {log.target_id})</span></p>
-                      {log.reason && <p className="opacity-80 mt-0.5">دلیل: {log.reason}</p>}
-                      <p className="opacity-50 mt-0.5">توسط: {log.admin_name} • {formatDateTime(log.created_at)}</p>
-                    </div>
+                {auditLogs.length === 0 ? <p className="text-xs opacity-60">هنوز اقدام مدیریتی ثبت نشده است.</p> : auditLogs.map(log => (
+                  <div key={log.id} className={`${cardCls} p-3 text-xs`}>
+                    <p className="font-bold text-indigo-400">{log.action} <span className="opacity-60 font-normal">({log.target_type}: {log.target_id})</span></p>
+                    {log.reason && <p className="opacity-80 mt-0.5">دلیل: {log.reason}</p>}
+                    <p className="opacity-50 mt-0.5">توسط: {log.admin_name} • {formatDateTime(log.created_at)}</p>
                   </div>
                 ))}
               </div>
             )}
 
-            {section === 'my_warnings' && (
-              <div key="warnings-panel" className={`${cardCls} vyro-panel-in p-4 max-w-2xl`}>
-                <UserWarningsTab warnings={myWarnings || []} isDark={isDark} onMarkRead={onMarkWarningRead} />
-              </div>
-            )}
-
-            {section === 'my_reports' && (
-              <div key="my-reports-panel" className={`${cardCls} vyro-panel-in p-4 max-w-2xl`}>
-                <UserReportsTab reports={myReports || []} usersList={usersList} isDark={isDark} />
-              </div>
-            )}
+            {section === 'my_warnings' && <div key="warnings-panel" className={`${cardCls} vyro-panel-in p-4 max-w-2xl`}><UserWarningsTab warnings={myWarnings || []} isDark={isDark} onMarkRead={onMarkWarningRead} /></div>}
+            {section === 'my_reports' && <div key="my-reports-panel" className={`${cardCls} vyro-panel-in p-4 max-w-2xl`}><UserReportsTab reports={myReports || []} usersList={usersList} isDark={isDark} /></div>}
           </div>
         </div>
       );
     }
 
-    // ==========================================
-    // کامپوننت‌های کاربری
-    // ==========================================
-    function ProfileSettings({ user, usersList = [], isDark, onLogout, showToast, onUpdated }) {
+    function ProfileSettings({ user, usersList = [], myGifts = [], onToggleFeaturedGift, onOpenGiftSend, isDark, onLogout, showToast, onUpdated }) {
       const [subTab, setSubTab] = useState('profile');
       const [name, setName] = useState(user.display_name);
       const [username, setUsername] = useState(user.username || '');
@@ -3023,12 +2989,8 @@
 
       const saveProfile = async () => {
         const cleanUser = username.trim().toLowerCase();
-        if (cleanUser && usersList.some(u => u.id !== user.id && u.username?.toLowerCase() === cleanUser)) {
-          return showToast('این نام کاربری قبلاً انتخاب شده است.', 'error');
-        }
-        const { error } = await supabase.from('vyro_users').update({
-          display_name: name.trim(), username: cleanUser, bio: bio.trim(), avatar, privacy
-        }).eq('id', user.id);
+        if (cleanUser && usersList.some(u => u.id !== user.id && u.username?.toLowerCase() === cleanUser)) return showToast('این نام کاربری قبلاً انتخاب شده است.', 'error');
+        const { error } = await supabase.from('vyro_users').update({ display_name: name.trim(), username: cleanUser, bio: bio.trim(), avatar, privacy }).eq('id', user.id);
         if (error) return showToast(`خطا در ذخیره: ${error.message}`, 'error');
         showToast('اطلاعات پروفایل و حریم خصوصی ذخیره شد.');
         onUpdated();
@@ -3038,15 +3000,20 @@
 
       return (
         <div className="p-2.5 space-y-3">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-500/10 text-[11px]">
-            <button onClick={() => setSubTab('profile')} className={`vyro-btn min-h-[36px] py-1.5 rounded-lg font-bold ${subTab === 'profile' ? 'bg-indigo-600 text-white' : ''}`}>پروفایل شخصی</button>
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-500/10 text-[11px]">
+            <button onClick={() => setSubTab('profile')} className={`vyro-btn min-h-[36px] py-1.5 rounded-lg font-bold ${subTab === 'profile' ? 'bg-indigo-600 text-white' : ''}`}>پروفایل</button>
+            <button onClick={() => setSubTab('gifts')} className={`vyro-btn min-h-[36px] py-1.5 rounded-lg font-bold ${subTab === 'gifts' ? 'bg-amber-500 text-slate-950' : ''}`}>گیفت‌ها ({toPersianDigits(myGifts.length)})</button>
             <button onClick={() => setSubTab('privacy')} className={`vyro-btn min-h-[36px] py-1.5 rounded-lg font-bold ${subTab === 'privacy' ? 'bg-indigo-600 text-white' : ''}`}>حریم خصوصی</button>
           </div>
 
           {subTab === 'profile' && (
             <div key="sub-profile" className="vyro-panel-in space-y-3">
               <div className="flex flex-col items-center text-center py-2">
-                <img src={avatar} alt="" className="w-20 h-20 rounded-3xl object-cover mb-2 shadow-md transition-transform duration-200 hover:scale-105" />
+                <img src={avatar} alt="" className="w-20 h-20 rounded-3xl object-cover mb-2 shadow-md" />
+                <p className="font-bold text-sm flex items-center gap-1.5 mb-2">
+                  <span>{user.display_name}</span>
+                  {user.role === 'admin' && <VerifiedBadge size="sm" isDark={isDark} title="مدیر رسمی VYRØ" />}
+                </p>
                 <input type="file" ref={fileRef} accept="image/*" className="hidden" onChange={handleAvatarUpload} />
                 <div className="flex gap-2">
                   <button onClick={() => fileRef.current?.click()} className="vyro-btn min-h-[34px] text-[11px] px-3 py-1 rounded-lg bg-indigo-500/20 text-indigo-400 font-bold flex items-center gap-1"><Upload className="w-3 h-3" />تغییر عکس</button>
@@ -3061,6 +3028,40 @@
             </div>
           )}
 
+          {subTab === 'gifts' && (
+            <div key="sub-gifts" className="vyro-panel-in space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-bold flex items-center gap-1.5 text-amber-400">
+                  <Gift className="w-4 h-4" />
+                  {user.role === 'admin' ? 'موجودی مدیر: نامحدود ∞' : `گیفت‌های دریافتی (${toPersianDigits(myGifts.length)})`}
+                </p>
+                <button onClick={onOpenGiftSend} className="vyro-btn px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px]">ارسال گیفت</button>
+              </div>
+              {myGifts.length === 0 ? (
+                <p className="text-center py-6 opacity-60">هنوز گیفتی دریافت نکرده‌اید.</p>
+              ) : (
+                <div className="space-y-2">
+                  {myGifts.map(row => {
+                    const g = getGiftById(row.gift_id);
+                    return (
+                      <div key={row.id} className={`p-2.5 rounded-2xl border flex items-center gap-2.5 ${row.is_featured ? 'border-amber-400/60 bg-amber-500/10' : isDark ? 'border-slate-800 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                        <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${g.gradient} flex items-center justify-center text-2xl shrink-0`}>{g.emoji}</div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold truncate">{g.title}</p>
+                          <p className="text-[10px] opacity-70 truncate">از طرف: {row.sender_name || 'کاربر'} • {formatTime(row.created_at)}</p>
+                          {row.note && <p className="text-[10px] opacity-85 mt-0.5 truncate">«{row.note}»</p>}
+                        </div>
+                        <button onClick={() => onToggleFeaturedGift?.(row)} className={`vyro-btn px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 ${row.is_featured ? 'bg-amber-400 text-slate-950' : 'bg-slate-500/20'}`} title="نمایش ویژه">
+                          {row.is_featured ? 'ویژه' : 'پین'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {subTab === 'privacy' && (
             <div key="sub-privacy" className="vyro-panel-in space-y-2.5 text-xs">
               {[
@@ -3072,9 +3073,7 @@
                 <div key={item.key} className="space-y-1">
                   <label className="opacity-70">{item.label}</label>
                   <select value={privacy[item.key]} onChange={e => setPrivacy(p => ({ ...p, [item.key]: e.target.value }))} className={selectCls}>
-                    <option value="everyone">همه</option>
-                    <option value="friends">فقط دوستان</option>
-                    <option value="nobody">هیچ‌کس (مخفی)</option>
+                    <option value="everyone">همه</option><option value="friends">فقط دوستان</option><option value="nobody">هیچ‌کس (مخفی)</option>
                   </select>
                 </div>
               ))}
@@ -3093,16 +3092,10 @@
       return (
         <div className="p-2 space-y-2 text-xs">
           <h3 className="font-bold px-1">اخطارهای دریافتی</h3>
-          {warnings.length === 0 ? (
-            <p className="opacity-60 text-center py-8">شما هیچ اخطاری دریافت نکرده‌اید.</p>
-          ) : warnings.map(w => (
+          {warnings.length === 0 ? <p className="opacity-60 text-center py-8">شما هیچ اخطاری دریافت نکرده‌اید.</p> : warnings.map(w => (
             <div key={w.id} onClick={() => !w.is_read && onMarkRead(w.id)} className={`vyro-card vyro-card-hover p-3 rounded-2xl border cursor-pointer ${w.is_read ? (isDark ? 'bg-slate-800/50 border-slate-800' : 'bg-slate-100 border-slate-200') : 'bg-violet-500/10 border-violet-500/40'}`}>
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-bold text-violet-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{w.title}</span>
-                {!w.is_read && <span className="vyro-badge-pop w-2 h-2 rounded-full bg-violet-500" />}
-              </div>
-              <p className="opacity-85 leading-relaxed">{w.message}</p>
-              <p className="opacity-50 mt-1.5 text-[10px]">توسط: {w.admin_name} • {formatDateTime(w.created_at)}</p>
+              <div className="flex items-center justify-between mb-1"><span className="font-bold text-violet-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{w.title}</span>{!w.is_read && <span className="vyro-badge-pop w-2 h-2 rounded-full bg-violet-500" />}</div>
+              <p className="opacity-85 leading-relaxed">{w.message}</p><p className="opacity-50 mt-1.5 text-[10px]">توسط: {w.admin_name} • {formatDateTime(w.created_at)}</p>
             </div>
           ))}
         </div>
@@ -3113,18 +3106,12 @@
       return (
         <div className="p-2 space-y-2 text-xs">
           <h3 className="font-bold px-1">وضعیت گزارش‌های من</h3>
-          {reports.length === 0 ? (
-            <p className="opacity-60 text-center py-8">شما هنوز گزارشی ثبت نکرده‌اید.</p>
-          ) : reports.map(r => {
+          {reports.length === 0 ? <p className="opacity-60 text-center py-8">شما هنوز گزارشی ثبت نکرده‌اید.</p> : reports.map(r => {
             const reported = usersList.find(u => u.id === r.reported_user_id);
             return (
               <div key={r.id} className={`vyro-card p-3 rounded-2xl ${isDark ? 'bg-slate-800/70' : 'bg-slate-100'}`}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold">{r.reason}</span>
-                  <StatusBadge status={r.status} />
-                </div>
-                <p className="opacity-60">علیه: {reported?.display_name || 'گروه'}</p>
-                <p className="opacity-50 text-[10px] mt-1">{formatDateTime(r.created_at)}</p>
+                <div className="flex items-center justify-between mb-1"><span className="font-bold">{r.reason}</span><StatusBadge status={r.status} /></div>
+                <p className="opacity-60">علیه: {reported?.display_name || 'گروه'}</p><p className="opacity-50 text-[10px] mt-1">{formatDateTime(r.created_at)}</p>
               </div>
             );
           })}
@@ -3160,7 +3147,7 @@
       };
 
       return (
-        <div dir="rtl" className={`vyro-motion-root min-h-[100dvh] flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] ${isDark ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-900'}`}>
+        <div dir="rtl" className={`vyro-motion-root min-h-[100dvh] flex items-center justify-center p-4 ${isDark ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-900'}`}>
           <VyroMotionStyles />
           {toast && (
             <div className={`${toastClosing ? 'vyro-toast-out' : 'vyro-toast-in'} fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 z-50 max-w-[92vw] px-5 py-3 rounded-2xl shadow-xl text-sm font-medium ${toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`}>
@@ -3169,48 +3156,26 @@
           )}
           <div className={`vyro-card w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 sm:p-8 rounded-3xl shadow-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
             <div className="flex items-center justify-between mb-8">
-              <div>
-                <VyroLogo size="md" isDark={isDark} />
-                <p className="text-xs opacity-60 mt-1.5 pr-1">پیام‌رسان مدرن و امن</p>
-              </div>
+              <div><VyroLogo size="md" isDark={isDark} /><p className="text-xs opacity-60 mt-1.5 pr-1">پیام‌رسان مدرن و امن</p></div>
               <button onClick={() => setIsDark(!isDark)} className={`vyro-btn min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border ${isDark ? 'border-slate-700/70 bg-slate-800/50 hover:bg-slate-800' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}`}>
                 {isDark ? <Sun className="vyro-icon-spin w-5 h-5 text-amber-400" /> : <Moon className="vyro-icon-spin w-5 h-5" />}
               </button>
             </div>
-
             <form key={authView} onSubmit={handleSubmit} className="vyro-panel-in space-y-4">
-              <div>
-                <label className="block text-xs font-medium mb-1.5 opacity-80">شماره تلفن (مثال: 09123456789)</label>
-                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="09xxxxxxxxx" required className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
-              </div>
-              {authView === 'register' && (
-                <div>
-                  <label className="block text-xs font-medium mb-1.5 opacity-80">نام نمایشی</label>
-                  <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="نام و نام خانوادگی" required className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
-                </div>
-              )}
+              <div><label className="block text-xs font-medium mb-1.5 opacity-80">شماره تلفن (مثال: 09123456789)</label><input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="09xxxxxxxxx" required className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} /></div>
+              {authView === 'register' && <div><label className="block text-xs font-medium mb-1.5 opacity-80">نام نمایشی</label><input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="نام و نام خانوادگی" required className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} /></div>}
               {authView !== 'recover' && (
                 <div>
                   <label className="block text-xs font-medium mb-1.5 opacity-80">رمز عبور</label>
                   <div className="relative">
-                    <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="حداقل ۶ کاراکتر" required className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center absolute left-2 top-1 opacity-60">
-                      {showPass ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </button>
+                    <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="حداقل ۶ کاراکتر" required className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="vyro-btn min-w-[40px] min-h-[40px] flex items-center justify-center absolute left-2 top-1 opacity-60">{showPass ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}</button>
                   </div>
                 </div>
               )}
-              {authView === 'recover' && (
-                <div>
-                  <label className="block text-xs font-medium mb-1.5 opacity-80">توضیحات تأیید هویت</label>
-                  <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
-                </div>
-              )}
-              <button type="submit" className="vyro-btn min-h-[46px] w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-violet-600 text-white font-bold text-sm shadow-lg shadow-indigo-600/25">
-                {authView === 'login' ? 'ورود به حساب' : authView === 'register' ? 'ساخت حساب جدید' : 'ارسال درخواست بازیابی'}
-              </button>
+              {authView === 'recover' && <div><label className="block text-xs font-medium mb-1.5 opacity-80">توضیحات تأیید هویت</label><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className={`w-full px-4 py-3 rounded-2xl outline-none text-sm border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} /></div>}
+              <button type="submit" className="vyro-btn min-h-[46px] w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-violet-600 text-white font-bold text-sm shadow-lg shadow-indigo-600/25">{authView === 'login' ? 'ورود به حساب' : authView === 'register' ? 'ساخت حساب جدید' : 'ارسال درخواست بازیابی'}</button>
             </form>
-
             <div className="mt-6 flex flex-col gap-2 text-center text-xs">
               {authView === 'login' ? (
                 <>
@@ -3228,28 +3193,11 @@
 
     function Modal({ title, onClose, children, isDark }) {
       const [closing, setClosing] = useState(false);
-
-      const handleClose = useCallback(() => {
-        if (closing) return;
-        setClosing(true);
-        setTimeout(() => {
-          onClose();
-        }, 180);
-      }, [closing, onClose]);
-
+      const handleClose = useCallback(() => { if (closing) return; setClosing(true); setTimeout(() => onClose(), 180); }, [closing, onClose]);
       return (
-        <div
-          onClick={handleClose}
-          className={`${closing ? 'vyro-backdrop-out' : 'vyro-backdrop-in'} fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]`}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`${closing ? 'vyro-modal-out' : 'vyro-modal-in'} w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-3xl p-5 border shadow-2xl ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold">{title}</h3>
-              <button onClick={handleClose} className="vyro-btn min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-500/10"><X className="w-5 h-5" /></button>
-            </div>
+        <div onClick={handleClose} className={`${closing ? 'vyro-backdrop-out' : 'vyro-backdrop-in'} fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4`}>
+          <div onClick={(e) => e.stopPropagation()} className={`${closing ? 'vyro-modal-out' : 'vyro-modal-in'} w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-3xl p-5 border shadow-2xl ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
+            <div className="flex items-center justify-between mb-4"><h3 className="font-bold">{title}</h3><button onClick={handleClose} className="vyro-btn min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-500/10"><X className="w-5 h-5" /></button></div>
             {children}
           </div>
         </div>
@@ -3260,7 +3208,7 @@
       const [phone, setPhone] = useState('');
       return (
         <div className="space-y-3">
-          <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="شماره تلفن (مثال: 09123456789)" className={`w-full px-4 py-2.5 rounded-xl text-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
+          <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="شماره تلفن (مثال: 09123456789)" className={`w-full px-4 py-2.5 rounded-xl text-sm outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
           <button onClick={() => onAdd(phone)} className="vyro-btn min-h-[42px] w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold">یافتن و شروع گفتگو</button>
         </div>
       );
@@ -3271,8 +3219,8 @@
       const [phones, setPhones] = useState('');
       return (
         <div className="space-y-3">
-          <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="نام گروه" className={`w-full px-4 py-2.5 rounded-xl text-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
-          <input type="text" value={phones} onChange={e => setPhones(e.target.value)} placeholder="شماره اعضا (با کاما جدا کنید)" className={`w-full px-4 py-2.5 rounded-xl text-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-indigo-500/40 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
+          <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="نام گروه" className={`w-full px-4 py-2.5 rounded-xl text-sm outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
+          <input type="text" value={phones} onChange={e => setPhones(e.target.value)} placeholder="شماره اعضا (با کاما جدا کنید)" className={`w-full px-4 py-2.5 rounded-xl text-sm outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
           <button onClick={() => onCreate(name, phones)} className="vyro-btn min-h-[42px] w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold">ساخت گروه</button>
         </div>
       );
@@ -3286,21 +3234,11 @@
           {evidenceMessage && (
             <div className="vyro-pop-in p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1.5">
               <p className="font-bold text-rose-400">پیام انتخاب‌شده به‌عنوان مدرک:</p>
-              <EvidencePreview
-                type={evidenceMessage.type}
-                content={evidenceMessage.text}
-                fileName={evidenceMessage.file_name}
-                isDark={isDark}
-              />
+              <EvidencePreview type={evidenceMessage.type} content={evidenceMessage.text} fileName={evidenceMessage.file_name} isDark={isDark} />
             </div>
           )}
-          <div className="space-y-1">
-            <label className="opacity-70">دلیل گزارش:</label>
-            <select value={reason} onChange={e => setReason(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-              {REPORT_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </div>
-          <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} placeholder="توضیحات تکمیلی (اختیاری)..." className={`w-full px-3 py-2.5 rounded-xl outline-none transition-colors duration-200 focus:ring-2 focus:ring-rose-500/35 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
+          <div className="space-y-1"><label className="opacity-70">دلیل گزارش:</label><select value={reason} onChange={e => setReason(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>{REPORT_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
+          <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} placeholder="توضیحات تکمیلی (اختیاری)..." className={`w-full px-3 py-2.5 rounded-xl outline-none ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`} />
           <button onClick={() => onSubmit({ reason, description, evidenceMsg: evidenceMessage })} className="vyro-btn min-h-[42px] w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold">ثبت گزارش تخلف</button>
         </div>
       );
